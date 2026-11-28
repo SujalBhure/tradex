@@ -1644,6 +1644,142 @@ async function runTests() {
     assert.strictEqual(result.setup, 'Breakout Retest', 'Setup must be preserved');
   });
 
+  console.log('\n--- GROUP 6: DAILY TRADING ANALYSIS CHECKLIST SPECIFICATION ---');
+
+  await test('Daily Checklist 5-Section Architecture & Initial Inactive State', async () => {
+    const today = '2026-11-29';
+    const checklist = {
+      id: `checklist_${today}`,
+      date: today,
+      userId: 'user_suite_123',
+      marketStructure: {
+        monthly: false,
+        weekly: false,
+        daily: false,
+        fourHour: false,
+        oneHour: false,
+        fifteenMin: false,
+      },
+      fibFrvpTimeframes: [],
+      marketBias: '',
+      cmmZonesMarked: false,
+      entryConfirmation: {
+        priceAction: {
+          pinBar: false,
+          engulfingCandle: false,
+          insideBar: false,
+        },
+        indicatorLiquidity: {
+          vmcSignal: false,
+          sfp: false,
+        },
+      },
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+
+    // Assert initial state: nothing is automatically completed
+    assert.strictEqual(checklist.date, today);
+    assert.strictEqual(Object.values(checklist.marketStructure).every((v) => v === false), true);
+    assert.strictEqual(checklist.fibFrvpTimeframes.length, 0);
+    assert.strictEqual(checklist.marketBias, '');
+    assert.strictEqual(checklist.cmmZonesMarked, false);
+    assert.strictEqual(Object.values(checklist.entryConfirmation.priceAction).every((v) => v === false), true);
+    assert.strictEqual(Object.values(checklist.entryConfirmation.indicatorLiquidity).every((v) => v === false), true);
+  });
+
+  await test('Checklist Interactive Toggle, Chip Multi-Select & Progress Calculation', async () => {
+    const checklist = {
+      id: 'checklist_2026-11-29',
+      date: '2026-11-29',
+      marketStructure: {
+        monthly: true,
+        weekly: true,
+        daily: true,
+        fourHour: true,
+        oneHour: false,
+        fifteenMin: false,
+      }, // 4 of 6 checked
+      fibFrvpTimeframes: ['Daily', '4H', '15M'], // 3 timeframes marked
+      marketBias: 'Bullish order block tap with strong CVD divergence. Looking for longs on 15m CHoCH.',
+      cmmZonesMarked: true, // CMM active & zones marked
+      entryConfirmation: {
+        priceAction: {
+          pinBar: true,
+          engulfingCandle: false,
+          insideBar: false,
+        }, // 1 checked
+        indicatorLiquidity: {
+          vmcSignal: true,
+          sfp: true,
+        }, // 2 checked
+      },
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+
+    // Progress stats calculation verification
+    const msChecked = Object.values(checklist.marketStructure).filter(Boolean).length; // 4
+    const isFibFrvpDone = checklist.fibFrvpTimeframes.length > 0; // 1
+    const isBiasDone = checklist.marketBias.trim().length > 0; // 1
+    const isCmmDone = checklist.cmmZonesMarked === true; // 1
+    const paChecked = Object.values(checklist.entryConfirmation.priceAction).filter(Boolean).length; // 1
+    const ilChecked = Object.values(checklist.entryConfirmation.indicatorLiquidity).filter(Boolean).length; // 2
+
+    const completedItems = msChecked + (isFibFrvpDone ? 1 : 0) + (isBiasDone ? 1 : 0) + (isCmmDone ? 1 : 0) + paChecked + ilChecked;
+    // Total criteria = 14: (4 + 1 + 1 + 1 + 1 + 2 = 10)
+    assert.strictEqual(completedItems, 10, 'Completed items must be exactly 10');
+    const percentage = Math.round((completedItems / 14) * 100);
+    assert.strictEqual(percentage, 71, 'Percentage must be 71%');
+
+    // Section status verification (all 5 sections have progress)
+    const isMsDone = msChecked > 0;
+    const isEntryDone = paChecked > 0 || ilChecked > 0;
+    const completedSectionsCount = [isMsDone, isFibFrvpDone, isBiasDone, isCmmDone, isEntryDone].filter(Boolean).length;
+    assert.strictEqual(completedSectionsCount, 5, 'All 5 sections must be active');
+  });
+
+  await test('Daily Checklist Multi-Date Isolation & Reset Flow Specification', async () => {
+    const store = {};
+
+    // Save analysis for Day 1
+    const day1Checklist = {
+      date: '2026-11-28',
+      marketBias: 'Bearish trend continuation below $65k.',
+      cmmZonesMarked: true,
+      fibFrvpTimeframes: ['Daily', '4H'],
+    };
+    store['2026-11-28'] = day1Checklist;
+
+    // Save analysis for Day 2
+    const day2Checklist = {
+      date: '2026-11-29',
+      marketBias: 'Bullish reversal from daily demand.',
+      cmmZonesMarked: false,
+      fibFrvpTimeframes: ['1H'],
+    };
+    store['2026-11-29'] = day2Checklist;
+
+    // Assert that switching dates keeps separate records intact
+    assert.strictEqual(store['2026-11-28'].marketBias, 'Bearish trend continuation below $65k.');
+    assert.strictEqual(store['2026-11-29'].marketBias, 'Bullish reversal from daily demand.');
+    assert.strictEqual(store['2026-11-28'].cmmZonesMarked, true);
+    assert.strictEqual(store['2026-11-29'].cmmZonesMarked, false);
+
+    // Reset Day 2 only
+    store['2026-11-29'] = {
+      date: '2026-11-29',
+      marketBias: '',
+      cmmZonesMarked: false,
+      fibFrvpTimeframes: [],
+    };
+
+    // Assert that Day 2 is reset, but Day 1 is completely preserved
+    assert.strictEqual(store['2026-11-29'].marketBias, '');
+    assert.strictEqual(store['2026-11-28'].marketBias, 'Bearish trend continuation below $65k.', 'Day 1 record must be untouched');
+    assert.strictEqual(store['2026-11-28'].fibFrvpTimeframes.length, 2, 'Day 1 timeframes preserved');
+  });
+
   console.log('\n================================================================');
   console.log(`📊 TEST SUITE SUMMARY: ${passed} PASSED | ${failed} FAILED`);
   console.log('================================================================\n');

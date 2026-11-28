@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef, Suspense } from 'react';
 import { motion } from 'framer-motion';
 import { Toaster, toast, ToastBar } from 'react-hot-toast';
-import { X, ClipboardList, Brain, UserCheck, BookOpen, FileText, Download } from 'lucide-react';
+import { X, ClipboardList, Brain, UserCheck, BookOpen, FileText, Download, CheckSquare } from 'lucide-react';
 import { Header } from './components/layout/Header';
 import { WelcomeModal } from './components/auth/WelcomeModal';
 import { AuthLayout } from './components/auth/AuthLayout';
@@ -9,6 +9,9 @@ import { TradingCapitalCard } from './components/dashboard/TradingCapitalCard';
 import { MetricsGrid } from './components/dashboard/MetricsGrid';
 import { SetupExpectancyTracker } from './components/dashboard/SetupExpectancyTracker';
 import { healSetupsFromTrades, mergeTradingSetups } from './utils/setupCalculations';
+import { DailyChecklistView } from './components/checklist/DailyChecklistView';
+import { DailyChecklistBanner } from './components/checklist/DailyChecklistBanner';
+import { syncDailyChecklistsWithCloud } from './utils/dailyChecklistStorage';
 
 import { LoadingSpinner } from './components/ui/LoadingSpinner';
 import { ErrorBoundary } from './components/ui/ErrorBoundary';
@@ -99,7 +102,7 @@ function App() {
     return Number.isFinite(parsed) && parsed > 0 ? parsed : 85.7;
   });
 
-  const [journalSubTab, setJournalSubTab] = useState<'trades' | 'aiCoach' | 'selfJournal' | 'knowledgeHub'>('trades');
+  const [journalSubTab, setJournalSubTab] = useState<'trades' | 'checklist' | 'aiCoach' | 'selfJournal' | 'knowledgeHub'>('trades');
   const [selfEntries, setSelfEntries] = useState<SelfJournalEntry[]>(() => getSelfJournalEntries());
   const [knowledgeItems, setKnowledgeItems] = useState<KnowledgeItem[]>(() => getKnowledgeItems());
 
@@ -305,6 +308,8 @@ function App() {
             if (currentUserId && currentUserId !== DEMO_USER_ID) {
               supabaseDataService.saveTradingSetups(mergedSetups, currentUserId).catch(() => {});
             }
+            // Sync daily trading analysis checklists from cloud
+            syncDailyChecklistsWithCloud(currentUserId).catch(() => {});
           } catch (setupErr) {
             console.warn('Setups cloud sync warning:', setupErr);
           }
@@ -1456,6 +1461,13 @@ function App() {
                     onCapitalUpdate={handleCapitalUpdate}
                     totalPnL={metrics.totalPnL}
                   />
+                  <DailyChecklistBanner
+                    userId={userId}
+                    onOpenChecklist={() => {
+                      setActiveTab('journal');
+                      setJournalSubTab('checklist');
+                    }}
+                  />
                   <MetricsGrid metrics={metrics} />
                   <SetupExpectancyTracker
                     trades={dashboardTrades}
@@ -1478,6 +1490,7 @@ function App() {
       case 'journal': {
         const journalTabs = [
           { id: 'trades', label: 'Trade Logs', icon: ClipboardList, badge: trades.length > 0 ? String(trades.length) : undefined },
+          { id: 'checklist', label: 'Daily Checklist', icon: CheckSquare, badge: 'Daily' },
           { id: 'aiCoach', label: 'AI Coach & Leaks', icon: Brain, badge: 'AI' },
           { id: 'selfJournal', label: 'Trading Notes', icon: FileText },
           { id: 'knowledgeHub', label: 'Knowledge Hub', icon: BookOpen },
@@ -1574,6 +1587,10 @@ function App() {
               )
             )}
 
+            {journalSubTab === 'checklist' && (
+              <DailyChecklistView userId={userId} />
+            )}
+
             {journalSubTab === 'aiCoach' && (
               <Suspense fallback={<ChartSkeleton />}>
                 <AICoachView
@@ -1607,6 +1624,9 @@ function App() {
             <PositionCalculator initialCapital={tradingCapital} market={marketMode} />
           </Suspense>
         );
+
+      case 'checklist':
+        return <DailyChecklistView userId={userId} />;
 
       default:
         return null;
