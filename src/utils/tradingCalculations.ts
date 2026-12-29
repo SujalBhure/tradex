@@ -1,5 +1,5 @@
-import { Trade, LotSizes, MarketType, BrokerId } from '../types/trading';
-import { getContractMultiplier } from './contractSpecs';
+import { Trade, LotSizes, PositionCalculation } from '../types/trading';
+import { deltaExchange } from '../lib/deltaExchange';
 
 export const LOT_SIZES: LotSizes = {
   BTC: 0.001,
@@ -31,7 +31,13 @@ export const getLotSize = (symbol: string): number => {
   if (!symbol) return 1;
   const upper = symbol.toUpperCase().trim();
 
-  // 1. Direct match in local LOT_SIZES table
+  // 1. Live dynamic product contract conversion from Delta Exchange India
+  const deltaContractVal = deltaExchange.getContractValue(upper);
+  if (deltaContractVal !== undefined && deltaContractVal > 0) {
+    return deltaContractVal;
+  }
+
+  // 2. Direct match in local LOT_SIZES table
   if (LOT_SIZES[upper] !== undefined) {
     return LOT_SIZES[upper];
   }
@@ -123,11 +129,10 @@ export const calculateFees = (
 
 export const calculatePnL = (
   trade: Partial<Trade>,
-  exitPrice?: number,
-  options?: { deductFees?: boolean }
+  exitPrice?: number
 ): { grossPnl: number; netPnl: number; roi: number } => {
-  const currentExitPrice = exitPrice ?? trade.exitPrice ?? trade.entryPrice;
-  if (!trade.quantity || !trade.entryPrice || currentExitPrice === undefined) {
+  const currentExitPrice = exitPrice || trade.exitPrice || trade.entryPrice;
+  if (!trade.quantity || !trade.entryPrice || !trade.margin || trade.margin === 0) {
     return { grossPnl: 0, netPnl: 0, roi: 0 };
   }
 
@@ -138,22 +143,12 @@ export const calculatePnL = (
     grossPnl = (trade.entryPrice - currentExitPrice) * trade.quantity;
   }
 
-  const totalFees = (trade.fees || 0) + Math.abs(trade.commission || 0) - (trade.swap || 0);
-  // Deduct fees when explicitly requested or for broker/MT5 trades; preserve legacy behavior when false
-  const deduct = options?.deductFees ?? (trade.broker === 'mt5' || trade.market === 'forex' || trade.market === 'metals' || trade.market === 'stocks' || trade.market === 'fno');
-  const netPnl = deduct ? grossPnl - totalFees : grossPnl;
-  const denom = trade.margin && trade.margin > 0 ? trade.margin : trade.capitalUsed && trade.capitalUsed > 0 ? trade.capitalUsed : 0;
-  const roi = denom > 0 ? (netPnl / denom) * 100 : 0;
+  // FIX: Per user request, Net P&L should reflect the gross profit/loss without fee deduction for display clarity.
+  // Fees are still tracked separately on the trade object.
+  const netPnl = grossPnl;
+  const roi = (netPnl / trade.margin) * 100;
 
   return { grossPnl, netPnl, roi };
-};
-
-export const getMarketQuantityFromLots = (lots: number, symbol: string, market?: MarketType, broker?: BrokerId): number => {
-  if (!lots || lots <= 0) return 0;
-  if (market && market !== 'crypto') {
-    return lots * getContractMultiplier(symbol, market, broker);
-  }
-  return lots * getLotSize(symbol);
 };
 
 export const calculateRiskRewardRatio = (trade: Partial<Trade>): number => {

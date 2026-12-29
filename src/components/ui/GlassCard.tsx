@@ -16,7 +16,7 @@ export const GlassCard: React.FC<GlassCardProps> = ({
   className,
   hover = false,
   onClick,
-  spotlightColor = 'rgba(52, 211, 153, 0.08)',
+  spotlightColor = 'rgba(0, 255, 136, 0.12)',
 }) => {
   return (
     <motion.div
@@ -24,19 +24,22 @@ export const GlassCard: React.FC<GlassCardProps> = ({
         hover && 'cursor-pointer',
         className
       )}
-      whileHover={hover ? { y: -2, scale: 1.008 } : undefined}
-      whileTap={hover ? { scale: 0.985 } : undefined}
-      transition={{ duration: 0.2, ease: [0.23, 1, 0.32, 1] }}
+      whileHover={hover ? { y: -2, scale: 1.01 } : undefined}
+      whileTap={hover ? { scale: 0.99 } : undefined}
+      transition={{ duration: 0.18, ease: 'easeOut' }}
       onClick={onClick}
     >
       <SpotlightCard
         spotlightColor={spotlightColor}
-        className={clsx('glass-card p-5 sm:p-6', className)}
+        className={clsx('glass-card p-5 sm:p-6 border border-white/10 rounded-2xl shadow-xl backdrop-blur-xl', className)}
       >
-        <div className="relative z-10 w-full h-full flex flex-col">
+        <div className="relative z-10 w-full">
           {children}
         </div>
       </SpotlightCard>
     </motion.div>
   );
 };
+
+
+

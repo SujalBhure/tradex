@@ -39,7 +39,7 @@ export const AssetPerformanceChart: React.FC<AssetPerformanceChartProps> = ({ tr
   };
 
   return (
-    <GlassCard className="h-full">
+    <GlassCard>
       <h3 className="text-lg font-semibold text-text-primary mb-4 flex items-center gap-2">
         <BarChart2 className="text-primary" />
         Asset Performance

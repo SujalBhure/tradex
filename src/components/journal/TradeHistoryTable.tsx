@@ -21,6 +21,7 @@ interface TradeHistoryTableProps {
   onImportCsv: (file: File) => Promise<void> | void;
   onAddTradeClick: () => void;
   onResetJournalClick: () => void;
+  onOpenDeltaSync?: () => void;
   setups?: TradingSetup[];
   onUpdateTradeSetup?: (tradeId: string, setup: string) => void;
   onOpenManageSetups?: () => void;
@@ -42,6 +43,7 @@ export const TradeHistoryTable: React.FC<TradeHistoryTableProps> = ({
   onImportCsv,
   onAddTradeClick,
   onResetJournalClick,
+  onOpenDeltaSync,
   setups,
   onUpdateTradeSetup,
   onOpenManageSetups,
@@ -136,6 +138,7 @@ export const TradeHistoryTable: React.FC<TradeHistoryTableProps> = ({
         onImportCsv={onImportCsv}
         onAddTradeClick={onAddTradeClick}
         onResetJournalClick={onResetJournalClick}
+        onOpenDeltaSync={onOpenDeltaSync}
         setups={setups}
         onOpenManageSetups={onOpenManageSetups}
       />

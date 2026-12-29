@@ -74,8 +74,10 @@ export const CloseTradeModal: React.FC<CloseTradeModalProps> = ({ isOpen, onClos
         return;
       }
       onConfirmClose(trade.id, exitPriceNum, { lots: lotsToClose, quantity: quantityToClose });
+      toast.success('Trade partially closed!');
     } else {
       onConfirmClose(trade.id, exitPriceNum);
+      toast.success('Trade fully closed!');
     }
   };
   

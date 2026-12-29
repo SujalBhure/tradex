@@ -1,29 +1,24 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef, Suspense } from 'react';
-import { motion, AnimatePresence, MotionConfig } from 'framer-motion';
+import { motion } from 'framer-motion';
 import { Toaster, toast, ToastBar } from 'react-hot-toast';
 import { X, ClipboardList, Brain, UserCheck, BookOpen, FileText, Download, CheckSquare } from 'lucide-react';
 import { Header } from './components/layout/Header';
-import { MobileBottomNav } from './components/layout/MobileBottomNav';
 import { WelcomeModal } from './components/auth/WelcomeModal';
 import { AuthLayout } from './components/auth/AuthLayout';
 import { TradingCapitalCard } from './components/dashboard/TradingCapitalCard';
 import { MetricsGrid } from './components/dashboard/MetricsGrid';
 import { SetupExpectancyTracker } from './components/dashboard/SetupExpectancyTracker';
-import { EdgeAnalyticsPanel, filterTradesByPeriodAndMarket, type PeriodFilter } from './components/dashboard/EdgeAnalyticsPanel';
-import { SessionRuleBar } from './components/journal/SessionRuleBar';
 import { healSetupsFromTrades, mergeTradingSetups } from './utils/setupCalculations';
 import { DailyChecklistView } from './components/checklist/DailyChecklistView';
 import { DailyChecklistBanner } from './components/checklist/DailyChecklistBanner';
 import { syncDailyChecklistsWithCloud } from './utils/dailyChecklistStorage';
-import { loadAccounts, loadDailyPlans, loadPlanRules, saveAccounts } from './utils/accountsStorage';
-import { parseUniversalBrokerFile } from './lib/importers/brokerImporters';
 
 import { LoadingSpinner } from './components/ui/LoadingSpinner';
 import { ErrorBoundary } from './components/ui/ErrorBoundary';
 import { TradingCapitalCardSkeleton } from './components/ui/TradingCapitalCardSkeleton';
 import { MetricsGridSkeleton } from './components/ui/MetricsGridSkeleton';
 import { ChartSkeleton } from './components/ui/ChartSkeleton';
-import { Trade, TradingMetrics, JournalFilterStatus, TradingSetup, TradingAccount } from './types/trading';
+import { Trade, TradingMetrics, JournalFilterStatus, TradingSetup } from './types/trading';
 import {
   LOT_SIZES,
   calculateRiskRewardRatio,
@@ -40,42 +35,26 @@ import { supabaseDataService } from './lib/supabaseDataService';
 import { secureStorage } from './lib/secureStorage';
 import { DEMO_USER_ID, DEMO_CAPITAL, DEMO_TRADES } from './utils/demoData';
 import { exportToExcelWorkbook, parseExcelOrCsvFile } from './utils/excelExportImport';
+import { DeltaExchangeModal } from './components/modals/DeltaExchangeModal';
+import { deltaExchange, DeltaCapitalInfo } from './lib/deltaExchange';
 import { ExchangeRateProvider } from './contexts/ExchangeRateContext';
-import { MarketType } from './utils/market';
-import { initNativeMobile, registerNativeBackHandler } from './utils/nativeMobile';
+import { MarketType, isSymbolInMarket } from './utils/market';
+import { Waves } from './components/ui/reactbits';
 import { getSelfJournalEntries, getKnowledgeItems, syncTradingNotesWithCloud, syncKnowledgeWithCloud, syncAIChatMessagesWithCloud } from './utils/aiJournalStorage';
 import { SelfJournalEntry, KnowledgeItem } from './types/aiJournal';
 
 const PerformanceCharts = React.lazy(() => import('./components/performance/PerformanceCharts'));
-const ToolsHubView = React.lazy(() =>
-  import('./components/tools/ToolsHubView').then((m) => ({ default: m.ToolsHubView }))
-);
-const LeakScanView = React.lazy(() =>
-  import('./components/leaks/LeakScanView').then((m) => ({ default: m.LeakScanView }))
-);
-const DailyPlanView = React.lazy(() =>
-  import('./components/plan/DailyPlanView').then((m) => ({ default: m.DailyPlanView }))
-);
-const WeeklyReviewView = React.lazy(() =>
-  import('./components/review/WeeklyReviewView').then((m) => ({ default: m.WeeklyReviewView }))
-);
-const SettingsView = React.lazy(() =>
-  import('./components/settings/SettingsView').then((m) => ({ default: m.SettingsView }))
-);
-const MT5SyncModal = React.lazy(() =>
-  import('./components/modals/MT5SyncModal').then((m) => ({ default: m.MT5SyncModal }))
-);
-const ImportHubModal = React.lazy(() =>
-  import('./components/modals/ImportHubModal').then((m) => ({ default: m.ImportHubModal }))
-);
-const UniversalLogTradeModal = React.lazy(() =>
-  import('./components/modals/UniversalLogTradeModal').then((m) => ({ default: m.UniversalLogTradeModal }))
+const PositionCalculator = React.lazy(() =>
+  import('./components/calculator/PositionCalculator').then((m) => ({ default: m.PositionCalculator }))
 );
 const TradeHistoryTable = React.lazy(() =>
   import('./components/journal/TradeHistoryTable').then((m) => ({ default: m.TradeHistoryTable }))
 );
 const EmptyJournal = React.lazy(() =>
   import('./components/journal/EmptyJournal').then((m) => ({ default: m.EmptyJournal }))
+);
+const AICoachView = React.lazy(() =>
+  import('./components/ai/AICoachView').then((m) => ({ default: m.AICoachView }))
 );
 const TradingNotesView = React.lazy(() =>
   import('./components/notes/TradingNotesView').then((m) => ({ default: m.TradingNotesView }))
@@ -123,18 +102,9 @@ function App() {
     return Number.isFinite(parsed) && parsed > 0 ? parsed : 85.7;
   });
 
-  const [journalSubTab, setJournalSubTab] = useState<'trades' | 'checklist' | 'mindset' | 'selfJournal' | 'knowledgeHub'>('trades');
+  const [journalSubTab, setJournalSubTab] = useState<'trades' | 'checklist' | 'aiCoach' | 'selfJournal' | 'knowledgeHub'>('trades');
   const [selfEntries, setSelfEntries] = useState<SelfJournalEntry[]>(() => getSelfJournalEntries());
   const [knowledgeItems, setKnowledgeItems] = useState<KnowledgeItem[]>(() => getKnowledgeItems());
-  const [accounts, setAccounts] = useState<TradingAccount[]>(() => loadAccounts(null, 5000));
-  const [activeAccountId, setActiveAccountId] = useState<string>('all');
-  const [dashPeriod, setDashPeriod] = useState<PeriodFilter>('all');
-  const [dashMarket, setDashMarket] = useState<MarketType | 'all'>('all');
-  const [isMT5ModalOpen, setIsMT5ModalOpen] = useState(false);
-  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
-  const [isUniversalLogOpen, setIsUniversalLogOpen] = useState(false);
-  const [editingUniversalTrade, setEditingUniversalTrade] = useState<Trade | null>(null);
-  const [planRules, setPlanRules] = useState<string[]>(() => loadPlanRules(null));
 
   const refreshSelfEntries = useCallback(() => {
     setSelfEntries(getSelfJournalEntries());
@@ -148,36 +118,110 @@ function App() {
   const [trades, setTrades] = useState<Trade[]>([]);
   const [realtimeStatus, setRealtimeStatus] = useState<'connected' | 'syncing' | 'offline'>('syncing');
 
+  const [isDeltaModalOpen, setIsDeltaModalOpen] = useState(false);
+  const [isDeltaConfigured, setIsDeltaConfigured] = useState(() => deltaExchange.isConfigured());
   const [modalState, setModalState] = useState({ add: false, edit: false, close: false, delete: false, resetJournal: false });
   const [selectedTrade, setSelectedTrade] = useState<Trade | null>(null);
   const [tradingSetups, setTradingSetups] = useState<TradingSetup[]>(() => localData.getTradingSetups());
   const [isManageSetupsModalOpen, setIsManageSetupsModalOpen] = useState(false);
 
-  // Enforce clean TradeX document title and configure native Android chrome
+  const handleDeltaTradesUpdated = useCallback(async (
+    updatedTrades: Trade[],
+    capitalInfo?: DeltaCapitalInfo,
+    deletedTradeIds?: string[]
+  ) => {
+    // 1. Preserve user-assigned setups, notes, screenshots and user tags:
+    // a. In-memory state (tradesRef.current) is the authoritative source for live trades
+    // b. Persistent setup & annotation maps by tradeId (indestructible anchor against background auto-sync)
+    const liveTradesMap = new Map<string, Trade>();
+    tradesRef.current.forEach((t) => liveTradesMap.set(t.id, t));
+
+    const persistentMap = userId ? localData.getTradeSetupsMap(userId) : {};
+    const persistentAnnotations = userId ? localData.getTradeAnnotationsMap(userId) : {};
+
+    const mergedTrades = updatedTrades.map((t) => {
+      const liveTrade = liveTradesMap.get(t.id);
+      const persistentAnnotation = persistentAnnotations[t.id];
+
+      const liveSetup = liveTrade?.setup;
+      const persistentSetup = persistentMap[t.id] || (t.tradeGroupId ? persistentMap[t.tradeGroupId] : undefined);
+      const resolvedSetup = liveSetup || (t.setup && t.setup.trim() ? t.setup.trim() : undefined) || persistentSetup;
+
+      // Strictly preserve user notes and screenshots
+      const resolvedNotes = liveTrade?.notes !== undefined
+        ? liveTrade.notes
+        : (persistentAnnotation?.notes !== undefined ? persistentAnnotation.notes : t.notes);
+
+      const resolvedScreenshot = liveTrade?.screenshotUrl !== undefined
+        ? liveTrade.screenshotUrl
+        : (persistentAnnotation?.screenshotUrl || t.screenshotUrl);
+
+      const resolvedTags = Array.from(new Set([...(liveTrade?.tags || []), ...(t.tags || [])]));
+      const resolvedStopLoss = liveTrade?.stopLoss !== undefined ? liveTrade.stopLoss : t.stopLoss;
+      const resolvedTarget = liveTrade?.target !== undefined ? liveTrade.target : t.target;
+
+      return {
+        ...t,
+        setup: resolvedSetup,
+        notes: resolvedNotes,
+        screenshotUrl: resolvedScreenshot,
+        tags: resolvedTags,
+        stopLoss: resolvedStopLoss,
+        target: resolvedTarget,
+      };
+    });
+
+    setTrades(mergedTrades);
+    tradesRef.current = mergedTrades;
+
+    // Automatically sync and update capital from Delta Exchange (including multiple deposits)
+    if (capitalInfo && capitalInfo.recommendedCapital > 0) {
+      setTradingCapital(prev => {
+        if (prev === 0 || !prev || (capitalInfo.recommendedCapital !== prev && (capitalInfo.depositCount || 0) > 0)) {
+          const newCap = capitalInfo.recommendedCapital;
+          if (userId && userId !== DEMO_USER_ID) {
+            if (supabase) supabaseDataService.saveUserCapital(newCap, userId).catch(() => {});
+          }
+          const depText = capitalInfo.depositCount > 1 ? ` (${capitalInfo.depositCount} deposits combined)` : '';
+          toast.success(`Delta Capital synced: $${newCap.toLocaleString()} total capital added${depText}!`);
+          return newCap;
+        }
+        return prev;
+      });
+    }
+
+    if (userId && userId !== DEMO_USER_ID) {
+      // 1. Immediately cache locally so page reload NEVER loses trades even before network roundtrip
+      try {
+        const localCap = capitalInfo?.recommendedCapital ?? tradingCapital;
+        localData.saveLocalTrades(userId, mergedTrades);
+        if (localCap) localData.saveLocalCapital(userId, localCap);
+      } catch (err) {
+        console.warn('Local trades cache save failed:', err);
+      }
+
+      // 2. Persist to Supabase with automatic UUID mapping
+      if (supabase) {
+        try {
+          if (deletedTradeIds && deletedTradeIds.length > 0) {
+            await supabaseDataService.deleteTradesBulk(deletedTradeIds, userId);
+          }
+          await supabaseDataService.saveTradesBulk(mergedTrades, userId);
+        } catch (e) {
+          console.warn('Delta trades cloud sync error:', e);
+        }
+      }
+    }
+  }, [userId, tradingCapital]);
+
+  // Enforce clean TradeX document title for tabs and bookmarks
   useEffect(() => {
     document.title = 'TradeX';
-    initNativeMobile();
   }, []);
 
-  const backHandlerRef = useRef<() => boolean>(() => false);
+  // Pre-load Delta Exchange products (contract values and specs) for dynamic conversions
   useEffect(() => {
-    backHandlerRef.current = () => {
-      if (isUniversalLogOpen) { setIsUniversalLogOpen(false); setEditingUniversalTrade(null); return true; }
-      if (isMT5ModalOpen) { setIsMT5ModalOpen(false); return true; }
-      if (isImportModalOpen) { setIsImportModalOpen(false); return true; }
-      if (isManageSetupsModalOpen) { setIsManageSetupsModalOpen(false); return true; }
-      if (modalState.edit) { setModalState((s) => ({ ...s, edit: false })); return true; }
-      if (modalState.close) { setModalState((s) => ({ ...s, close: false })); return true; }
-      if (modalState.delete) { setModalState((s) => ({ ...s, delete: false })); return true; }
-      if (modalState.add) { setModalState((s) => ({ ...s, add: false })); return true; }
-      if (modalState.resetJournal) { setModalState((s) => ({ ...s, resetJournal: false })); return true; }
-      if (activeTab !== 'dashboard') { setActiveTab('dashboard'); return true; }
-      return false;
-    };
-  }, [isUniversalLogOpen, isMT5ModalOpen, isImportModalOpen, isManageSetupsModalOpen, modalState, activeTab]);
-
-  useEffect(() => {
-    return registerNativeBackHandler(() => backHandlerRef.current());
+    deltaExchange.loadProducts().catch(() => {});
   }, []);
 
   const tradesRef = useRef(trades);
@@ -185,38 +229,47 @@ function App() {
     tradesRef.current = trades;
   }, [trades]);
 
+  // Real-Time WebSocket Streaming & Immediate Auto-Sync from Delta Exchange India
+  useEffect(() => {
+    setIsDeltaConfigured(deltaExchange.isConfigured());
+    if (!sessionChecked) return;
+
+    deltaExchange.startAutoSync(
+      () => tradesRef.current,
+      (newTrades, capitalInfo, deletedTradeIds) => {
+        const oldTradeIds = new Set(tradesRef.current.map((t) => t.id));
+        const addedTrades = newTrades.filter((t) => !oldTradeIds.has(t.id));
+
+        handleDeltaTradesUpdated(newTrades, capitalInfo, deletedTradeIds);
+
+        if (addedTrades.length > 0) {
+          const first = addedTrades[0];
+          const sideText = first.side.toUpperCase();
+          const pnlText =
+            first.status === 'closed' && typeof first.netPnl === 'number'
+              ? ` | PnL: ${first.netPnl >= 0 ? '+$' : '-$'}${Math.abs(first.netPnl).toFixed(2)}`
+              : '';
+          toast.success(
+            `⚡ Instant Auto-Log: ${first.symbol} ${sideText} (${first.quantity} qty) @ $${first.entryPrice.toLocaleString()}${pnlText}!`,
+            { id: `trade-autolog-${first.id}`, duration: 5000 }
+          );
+        }
+      },
+      userId
+    );
+    return () => deltaExchange.stopAutoSync();
+  }, [handleDeltaTradesUpdated, sessionChecked, userId]);
+
   const [selectedTradeIds, setSelectedTradeIds] = useState<Set<string>>(new Set());
   const [filterStatus, setFilterStatus] = useState<JournalFilterStatus>('all');
   const [filterDate, setFilterDate] = useState<{ start: string; end: string }>({ start: '', end: '' });
   const pendingDeleteTimersRef = React.useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
 
-  const accountScopedTrades = useMemo(() => {
-    if (activeAccountId === 'all') return trades;
-    return trades.filter((t) => (t.accountId || 'acc_default_primary') === activeAccountId);
-  }, [trades, activeAccountId]);
-
   const sortedTrades = useMemo(() => {
-    return [...accountScopedTrades].sort((a, b) => new Date(b.openedAt).getTime() - new Date(a.openedAt).getTime());
-  }, [accountScopedTrades]);
+    return [...trades].sort((a, b) => new Date(b.openedAt).getTime() - new Date(a.openedAt).getTime());
+  }, [trades]);
 
-  const dashboardTrades = useMemo(
-    () => filterTradesByPeriodAndMarket(accountScopedTrades, dashPeriod, dashMarket),
-    [accountScopedTrades, dashPeriod, dashMarket]
-  );
-
-  const recentSymbols = useMemo(
-    () => Array.from(new Set(sortedTrades.map((t) => t.symbol))).slice(0, 8),
-    [sortedTrades]
-  );
-
-  const dailyPlans = useMemo(() => loadDailyPlans(userId), [userId, activeTab]);
-
-  useEffect(() => {
-    if (userId) {
-      setAccounts(loadAccounts(userId, tradingCapital || 5000));
-      setPlanRules(loadPlanRules(userId));
-    }
-  }, [userId]);
+  const dashboardTrades = trades;
 
   const isDemo = userId === DEMO_USER_ID;
   const loadAndPrepareUserData = useCallback(async (currentUserId: string) => {
@@ -390,7 +443,11 @@ function App() {
           // Initialize E2EE Vault and sync encrypted credentials from cloud
           try {
             await secureStorage.setUserContext(session.user.id, session.user.email || '');
-            await secureStorage.syncFromCloud(session.user.user_metadata);
+            const synced = await secureStorage.syncFromCloud(session.user.user_metadata);
+            if (synced) {
+              const deltaCreds = await deltaExchange.reloadCredentials();
+              setIsDeltaConfigured(Boolean(deltaCreds.apiKey && deltaCreds.apiSecret));
+            }
           } catch (vaultErr) {
             console.warn('E2EE Vault sync on session start:', vaultErr);
           }
@@ -423,7 +480,11 @@ function App() {
           // Initialize E2EE Vault and sync encrypted credentials from cloud
           try {
             await secureStorage.setUserContext(session.user.id, session.user.email || '');
-            await secureStorage.syncFromCloud(session.user.user_metadata);
+            const synced = await secureStorage.syncFromCloud(session.user.user_metadata);
+            if (synced) {
+              const deltaCreds = await deltaExchange.reloadCredentials();
+              setIsDeltaConfigured(Boolean(deltaCreds.apiKey && deltaCreds.apiSecret));
+            }
           } catch (vaultErr) {
             console.warn('E2EE Vault sync on auth change:', vaultErr);
           }
@@ -695,84 +756,6 @@ function App() {
     toast.success('Trade added successfully!');
   }, [userId]);
 
-  const handleBulkImportTrades = useCallback(async (imported: Trade[]) => {
-    if (!userId || imported.length === 0) return;
-    const existingIds = new Set(tradesRef.current.map((t) => t.id));
-    const fresh = imported.filter((t) => !existingIds.has(t.id));
-    if (fresh.length === 0) {
-      toast('All trades were already imported.');
-      return;
-    }
-
-    if (userId !== DEMO_USER_ID && supabase) {
-      try {
-        await supabaseDataService.saveTradesBulk(fresh, userId);
-      } catch (err: any) {
-        console.warn('Supabase bulk save warning:', err?.message);
-      }
-    }
-
-    setTrades((prev) => {
-      const updated = [...fresh, ...prev];
-      tradesRef.current = updated;
-      return updated;
-    });
-    try {
-      const currentTrades = localData.getLocalTrades(userId);
-      localData.saveLocalTrades(userId, [...fresh, ...currentTrades]);
-    } catch {}
-
-    setActiveTab('journal');
-    setJournalSubTab('trades');
-    toast.success(`Imported ${fresh.length} trade(s) successfully!`);
-  }, [userId]);
-
-  const handleSaveUniversalTrade = useCallback(async (tradeObj: Omit<Trade, 'id'> | Trade) => {
-    if (!userId) return;
-    const isEdit = 'id' in tradeObj && tradesRef.current.some((t) => t.id === tradeObj.id);
-    const fullTrade: Trade = {
-      ...(tradeObj as Trade),
-      id: (tradeObj as Trade).id || crypto.randomUUID(),
-      tradeGroupId: (tradeObj as Trade).tradeGroupId || crypto.randomUUID(),
-      riskRewardRatio: calculateRiskRewardRatio(tradeObj),
-    };
-
-    if (isEdit) {
-      setTrades((prev) => {
-        const updated = prev.map((t) => (t.id === fullTrade.id ? fullTrade : t));
-        tradesRef.current = updated;
-        return updated;
-      });
-      try {
-        const local = localData.getLocalTrades(userId);
-        localData.saveLocalTrades(userId, local.map((t) => (t.id === fullTrade.id ? fullTrade : t)));
-      } catch {}
-    } else {
-      setTrades((prev) => {
-        const updated = [fullTrade, ...prev];
-        tradesRef.current = updated;
-        return updated;
-      });
-      try {
-        const local = localData.getLocalTrades(userId);
-        localData.saveLocalTrades(userId, [fullTrade, ...local]);
-      } catch {}
-    }
-
-    if (userId !== DEMO_USER_ID && supabase) {
-      try {
-        await supabaseDataService.saveTrade(fullTrade, userId);
-      } catch (err: any) {
-        console.warn('Cloud save warning:', err?.message);
-      }
-    }
-
-    setEditingUniversalTrade(null);
-    setActiveTab('journal');
-    setJournalSubTab('trades');
-    toast.success(isEdit ? 'Trade updated!' : 'Trade logged!');
-  }, [userId]);
-
   const handleImportCsv = useCallback(async (file: File) => {
     if (!userId) {
       toast.error('Please sign in before importing.');
@@ -780,26 +763,45 @@ function App() {
     }
 
     const ext = file.name.split('.').pop()?.toLowerCase();
-    if (!['csv', 'xlsx', 'xls', 'htm', 'html'].includes(ext || '')) {
-      toast.error('Please select a CSV, Excel (.xlsx/.xls), or MT5 HTML report.');
+    if (ext !== 'csv' && ext !== 'xlsx' && ext !== 'xls') {
+      toast.error('Please select an Excel (.xlsx/.xls) or CSV file.');
       return;
     }
 
     try {
-      const existingIds = new Set(tradesRef.current.flatMap((t) => [t.id, t.ticket || '']).filter(Boolean));
-      const res = await parseUniversalBrokerFile(file, existingIds, undefined, activeAccountId !== 'all' ? activeAccountId : undefined);
-      const parsedTrades = res.trades.length ? res.trades : (ext === 'htm' || ext === 'html' ? [] : await parseExcelOrCsvFile(file, userId));
+      const parsedTrades = await parseExcelOrCsvFile(file, userId);
       if (!parsedTrades.length) {
-        toast.error('No new valid trade rows found.');
+        toast.error('No valid trade rows found.');
         return;
       }
 
-      await handleBulkImportTrades(parsedTrades);
+      if (userId !== DEMO_USER_ID) {
+        if (supabase) {
+          try {
+            await supabaseDataService.saveTradesBulk(parsedTrades, userId);
+          } catch (err: any) {
+            console.error('Supabase bulk save error:', err);
+          }
+        }
+      }
+
+      setTrades((prev) => {
+        const updated = [...parsedTrades, ...prev];
+        tradesRef.current = updated;
+        return updated;
+      });
+      try {
+        const currentTrades = localData.getLocalTrades(userId);
+        localData.saveLocalTrades(userId, [...parsedTrades, ...currentTrades]);
+      } catch (e) {}
+
+      setActiveTab('journal');
+      toast.success(`Successfully imported ${parsedTrades.length} trade(s) from ${file.name}!`);
     } catch (error: any) {
       console.error('Import error:', error);
       toast.error(error?.message || 'Unable to import file.');
     }
-  }, [userId, activeAccountId, handleBulkImportTrades]);
+  }, [userId]);
 
   const handleExportExcel = useCallback(() => {
     try {
@@ -1233,10 +1235,6 @@ function App() {
         totalPnL: 0, totalFees: 0, avgWin: 0, avgLoss: 0, avgRiskRewardRatio: 0,
         rFactor: 0, profitFactor: 0, sharpeRatio: 0,
         winStreak: 0, losingStreak: 0,
-        weekOverWeekGrowth: 0, thisWeekPnL: 0, lastWeekPnL: 0,
-        monthOverMonthGrowth: 0, thisMonthPnL: 0, lastMonthPnL: 0,
-        bestDayProfit: 0, bestDayDate: '-', worstDayProfit: 0, worstDayDate: '-',
-        capitalGrowthPercent: 0,
       };
     }
 
@@ -1436,26 +1434,6 @@ function App() {
     };
   }, [dashboardTrades, tradingCapital]);
   // ... other code at the top
-  const activeAccount = useMemo(
-    () => accounts.find((a) => a.id === activeAccountId) || accounts[0],
-    [accounts, activeAccountId]
-  );
-
-  const handleUpdateAccount = useCallback((updatedAcc: TradingAccount) => {
-    setAccounts((prev) => {
-      const next = prev.map((a) => (a.id === updatedAcc.id ? updatedAcc : a));
-      saveAccounts(next, userId);
-      return next;
-    });
-  }, [userId]);
-
-  const todayPnL = useMemo(() => {
-    const todayKey = new Date().toISOString().split('T')[0];
-    return accountScopedTrades
-      .filter((t) => t.status === 'closed' && (t.closedAt || t.openedAt).startsWith(todayKey))
-      .reduce((s, t) => s + (t.netPnl ?? t.grossPnl ?? 0), 0);
-  }, [accountScopedTrades]);
-
   const dashboardRef = React.useRef<HTMLDivElement>(null);
 
   const renderContent = () => {
@@ -1482,20 +1460,6 @@ function App() {
                     capital={tradingCapital}
                     onCapitalUpdate={handleCapitalUpdate}
                     totalPnL={metrics.totalPnL}
-                    activeAccount={activeAccount}
-                    onUpdateAccount={handleUpdateAccount}
-                    todayPnL={todayPnL}
-                    usdToInrRate={usdToInrRate}
-                  />
-                  <EdgeAnalyticsPanel
-                    trades={dashboardTrades}
-                    plans={dailyPlans}
-                    period={dashPeriod}
-                    onPeriodChange={setDashPeriod}
-                    marketFilter={dashMarket}
-                    onMarketFilterChange={setDashMarket}
-                    onOpenLeakScan={() => handleTabChange('leaks')}
-                    usdToInrRate={usdToInrRate}
                   />
                   <DailyChecklistBanner
                     userId={userId}
@@ -1515,10 +1479,7 @@ function App() {
                     }}
                   />
                   <Suspense fallback={<ChartSkeleton />}>
-                    <PerformanceCharts
-                      trades={dashboardTrades}
-                      initialCapital={activeAccount?.fundingType === 'funded' ? activeAccount.initialCapital : tradingCapital}
-                    />
+                    <PerformanceCharts trades={dashboardTrades} initialCapital={tradingCapital} />
                   </Suspense>
                 </>
               )}
@@ -1528,9 +1489,9 @@ function App() {
 
       case 'journal': {
         const journalTabs = [
-          { id: 'trades', label: 'Trade Logs', icon: ClipboardList, badge: sortedTrades.length > 0 ? String(sortedTrades.length) : undefined },
+          { id: 'trades', label: 'Trade Logs', icon: ClipboardList, badge: trades.length > 0 ? String(trades.length) : undefined },
           { id: 'checklist', label: 'Daily Checklist', icon: CheckSquare, badge: 'Daily' },
-          { id: 'mindset', label: 'Mindset & Goals', icon: UserCheck },
+          { id: 'aiCoach', label: 'AI Coach & Leaks', icon: Brain, badge: 'AI' },
           { id: 'selfJournal', label: 'Trading Notes', icon: FileText },
           { id: 'knowledgeHub', label: 'Knowledge Hub', icon: BookOpen },
         ];
@@ -1587,60 +1548,58 @@ function App() {
 
             {/* Sub-Tab Content */}
             {journalSubTab === 'trades' && (
-              <div className="space-y-4">
-                <SessionRuleBar
-                  trades={accountScopedTrades}
-                  userId={userId}
-                  onLogTrade={() => { setEditingUniversalTrade(null); setIsUniversalLogOpen(true); }}
-                  onOpenImport={() => setIsImportModalOpen(true)}
-                  onOpenLeakScan={() => handleTabChange('leaks')}
-                />
-                {isDataLoading ? (
-                  <div className="glass-card p-12 text-center">
-                    <LoadingSpinner size="lg" />
-                    <p className="mt-4 text-text-secondary">Loading Journal...</p>
-                  </div>
-                ) : sortedTrades.length > 0 ? (
-                  <Suspense fallback={<ChartSkeleton />}>
-                    <TradeHistoryTable
-                      trades={sortedTrades}
-                      onEdit={(trade) => { setEditingUniversalTrade(trade); setIsUniversalLogOpen(true); }}
-                      onDelete={(trade) => openModal('delete', trade)}
-                      onClose={(trade) => openModal('close', trade)}
-                      selectedTradeIds={selectedTradeIds}
-                      setSelectedTradeIds={setSelectedTradeIds}
-                      filterStatus={filterStatus}
-                      setFilterStatus={setFilterStatus}
-                      filterDate={filterDate}
-                      setFilterDate={setFilterDate}
-                      onDeleteMultiple={handleDeleteMultipleTrades}
-                      onImportCsv={handleImportCsv}
-                      onAddTradeClick={() => { setEditingUniversalTrade(null); setIsUniversalLogOpen(true); }}
-                      onResetJournalClick={() => openModal('resetJournal')}
-                      setups={tradingSetups}
-                      onUpdateTradeSetup={handleUpdateTradeSetup}
-                      onOpenManageSetups={() => setIsManageSetupsModalOpen(true)}
-                      onAddNewSetup={handleAddNewSetup}
-                    />
-                  </Suspense>
-                ) : (
-                  <Suspense fallback={<ChartSkeleton />}>
-                    <EmptyJournal
-                      onAddTradeClick={() => { setEditingUniversalTrade(null); setIsUniversalLogOpen(true); }}
-                      onImportCsv={handleImportCsv}
-                    />
-                  </Suspense>
-                )}
-              </div>
+              isDataLoading ? (
+                <div className="glass-card p-12 text-center">
+                  <LoadingSpinner size="lg" />
+                  <p className="mt-4 text-text-secondary">Loading Journal...</p>
+                </div>
+              ) : trades.length > 0 ? (
+                <Suspense fallback={<ChartSkeleton />}>
+                  <TradeHistoryTable
+                    trades={sortedTrades}
+                    onEdit={(trade) => openModal('edit', trade)}
+                    onDelete={(trade) => openModal('delete', trade)}
+                    onClose={(trade) => openModal('close', trade)}
+                    selectedTradeIds={selectedTradeIds}
+                    setSelectedTradeIds={setSelectedTradeIds}
+                    filterStatus={filterStatus}
+                    setFilterStatus={setFilterStatus}
+                    filterDate={filterDate}
+                    setFilterDate={setFilterDate}
+                    onDeleteMultiple={handleDeleteMultipleTrades}
+                    onImportCsv={handleImportCsv}
+                    onAddTradeClick={() => openModal('add')}
+                    onResetJournalClick={() => openModal('resetJournal')}
+                    onOpenDeltaSync={() => setIsDeltaModalOpen(true)}
+                    setups={tradingSetups}
+                    onUpdateTradeSetup={handleUpdateTradeSetup}
+                    onOpenManageSetups={() => setIsManageSetupsModalOpen(true)}
+                    onAddNewSetup={handleAddNewSetup}
+                  />
+                </Suspense>
+              ) : (
+                <Suspense fallback={<ChartSkeleton />}>
+                  <EmptyJournal
+                    onAddTradeClick={() => openModal('add')}
+                    onImportCsv={handleImportCsv}
+                  />
+                </Suspense>
+              )
             )}
 
             {journalSubTab === 'checklist' && (
               <DailyChecklistView userId={userId} />
             )}
 
-            {journalSubTab === 'mindset' && (
+            {journalSubTab === 'aiCoach' && (
               <Suspense fallback={<ChartSkeleton />}>
-                <SelfJournalView onEntriesUpdated={refreshSelfEntries} />
+                <AICoachView
+                  trades={trades}
+                  selfEntries={selfEntries}
+                  knowledge={knowledgeItems}
+                  metrics={metrics}
+                  userId={userId}
+                />
               </Suspense>
             )}
 
@@ -1659,59 +1618,10 @@ function App() {
         );
       }
 
-      case 'leaks':
-        return (
-          <Suspense fallback={<ChartSkeleton />}>
-            <LeakScanView
-              trades={accountScopedTrades}
-              userId={userId}
-              onLogTrade={() => { setEditingUniversalTrade(null); setIsUniversalLogOpen(true); }}
-              onOpenImport={() => setIsImportModalOpen(true)}
-              onPlanRulesChanged={setPlanRules}
-            />
-          </Suspense>
-        );
-
-      case 'plan':
-        return (
-          <Suspense fallback={<ChartSkeleton />}>
-            <DailyPlanView userId={userId} setups={tradingSetups} planRules={planRules} />
-          </Suspense>
-        );
-
-      case 'review':
-        return (
-          <Suspense fallback={<ChartSkeleton />}>
-            <WeeklyReviewView
-              trades={accountScopedTrades}
-              userId={userId}
-              onGoToPlan={() => handleTabChange('plan')}
-            />
-          </Suspense>
-        );
-
-      case 'settings':
-        return (
-          <Suspense fallback={<ChartSkeleton />}>
-            <SettingsView
-              userId={userId}
-              userEmail={userEmail}
-              trades={trades}
-              accounts={accounts}
-              onAccountsChange={setAccounts}
-              usdToInrRate={usdToInrRate}
-              onUpdateExchangeRate={handleUpdateExchangeRate}
-              onOpenMT5={() => setIsMT5ModalOpen(true)}
-              onOpenImport={() => setIsImportModalOpen(true)}
-              capital={tradingCapital}
-            />
-          </Suspense>
-        );
-
       case 'calculator':
         return (
           <Suspense fallback={<ChartSkeleton />}>
-            <ToolsHubView initialCapital={activeAccount?.fundingType === 'funded' ? activeAccount.initialCapital : tradingCapital} />
+            <PositionCalculator initialCapital={tradingCapital} market={marketMode} />
           </Suspense>
         );
 
@@ -1736,63 +1646,58 @@ function App() {
   }
 
   return (
-    <MotionConfig reducedMotion="user">
-      <ExchangeRateProvider usdToInrRate={usdToInrRate} market={marketMode}>
-        <div className="min-h-[100dvh] text-text-primary relative overflow-x-clip">
-          {/* Ambient liquid-aurora backdrop so smoked glass cards & floating bars refract depth */}
-          <div className="glass-ambient-canvas" aria-hidden="true">
-            <div className="glass-aurora-orb glass-aurora-orb-1" />
-            <div className="glass-aurora-orb glass-aurora-orb-2" />
-            <div className="glass-aurora-orb glass-aurora-orb-3" />
-            <div className="glass-ambient-grid" />
-          </div>
-
-          <div className="relative z-10 flex flex-col min-h-[100dvh]">
-            <Header
-              activeTab={activeTab}
-              onTabChange={handleTabChange}
-              onSignOut={handleSignOut}
-              userEmail={userEmail}
-              usdToInrRate={usdToInrRate}
-              onUpdateExchangeRate={handleUpdateExchangeRate}
-              realtimeStatus={realtimeStatus}
-              onExportExcel={handleExportExcel}
-              onOpenMT5={() => setIsMT5ModalOpen(true)}
-              onOpenImport={() => setIsImportModalOpen(true)}
-              onOpenLogTrade={() => { setEditingUniversalTrade(null); setIsUniversalLogOpen(true); }}
-              isDemo={isDemo}
-              accounts={accounts}
-              activeAccountId={activeAccountId}
-              onAccountChange={setActiveAccountId}
-            />
-            <main className="w-full max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-32 lg:pb-12 flex-1">
-              <ErrorBoundary fallbackTitle="View Rendering Error">
-                <AnimatePresence mode="wait" initial={false}>
-                  <motion.div
-                    key={activeTab}
-                    initial={{ opacity: 0, y: 10, scale: 0.994 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    exit={{ opacity: 0, y: -6, scale: 0.996 }}
-                    transition={{ duration: 0.22, ease: [0.23, 1, 0.32, 1] }}
-                  >
-                    {renderContent()}
-                  </motion.div>
-                </AnimatePresence>
-              </ErrorBoundary>
-            </main>
-
-            <MobileBottomNav
-              activeTab={activeTab}
-              onTabChange={handleTabChange}
-              onOpenLogTrade={() => { setEditingUniversalTrade(null); setIsUniversalLogOpen(true); }}
-              onOpenMT5={() => setIsMT5ModalOpen(true)}
-              onOpenImport={() => setIsImportModalOpen(true)}
-            />
-          </div>
+    <ExchangeRateProvider usdToInrRate={usdToInrRate} market={marketMode}>
+      <div className="min-h-screen bg-black text-text-primary relative overflow-x-hidden">
+        <Waves
+          lineColor="rgba(0, 255, 136, 0.07)"
+          backgroundColor="transparent"
+          waveSpeedX={0.015}
+          waveSpeedY={0.01}
+          waveAmpX={32}
+          waveAmpY={16}
+          friction={0.92}
+          tension={0.01}
+          maxCursorMove={80}
+          xGap={14}
+          yGap={34}
+          className="fixed inset-0 pointer-events-none -z-10"
+        />
+        <Header
+          activeTab={activeTab}
+          onTabChange={handleTabChange}
+          onSignOut={handleSignOut}
+          userEmail={userEmail}
+          usdToInrRate={usdToInrRate}
+          onUpdateExchangeRate={handleUpdateExchangeRate}
+          realtimeStatus={realtimeStatus}
+          onOpenSheetSync={() => setIsSheetSyncModalOpen(true)}
+          onExportExcel={handleExportExcel}
+          onOpenDeltaExchange={() => setIsDeltaModalOpen(true)}
+          deltaConfigured={isDeltaConfigured}
+          isDemo={isDemo}
+        />
+        <main className="w-full max-w-screen-3xl mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-8">
+          <ErrorBoundary fallbackTitle="View Rendering Error">
+            {renderContent()}
+          </ErrorBoundary>
+        </main>
 
         <WelcomeModal
           isOpen={showWelcomeModal}
           onComplete={handleCapitalUpdate}
+        />
+
+        <DeltaExchangeModal
+          isOpen={isDeltaModalOpen}
+          onClose={() => {
+            setIsDeltaModalOpen(false);
+            setIsDeltaConfigured(deltaExchange.isConfigured());
+          }}
+          trades={trades}
+          onTradesUpdated={handleDeltaTradesUpdated}
+          userId={userId || undefined}
+          currentCapital={tradingCapital}
+          onCapitalUpdate={handleCapitalUpdate}
         />
 
         <Suspense fallback={null}>
@@ -1817,37 +1722,6 @@ function App() {
             setups={tradingSetups}
             trades={trades}
             onSaveSetups={handleSaveTradingSetups}
-          />
-
-          <MT5SyncModal
-            isOpen={isMT5ModalOpen}
-            onClose={() => setIsMT5ModalOpen(false)}
-            existingTrades={trades}
-            accounts={accounts}
-            activeAccountId={activeAccountId}
-            onImportTrades={handleBulkImportTrades}
-          />
-
-          <ImportHubModal
-            isOpen={isImportModalOpen}
-            onClose={() => setIsImportModalOpen(false)}
-            existingTrades={trades}
-            accounts={accounts}
-            activeAccountId={activeAccountId}
-            onImportTrades={handleBulkImportTrades}
-            onOpenMT5={() => setIsMT5ModalOpen(true)}
-          />
-
-          <UniversalLogTradeModal
-            isOpen={isUniversalLogOpen}
-            onClose={() => { setIsUniversalLogOpen(false); setEditingUniversalTrade(null); }}
-            onSaveTrade={handleSaveUniversalTrade}
-            accounts={accounts}
-            activeAccountId={activeAccountId}
-            recentSymbols={recentSymbols}
-            setups={tradingSetups}
-            usdToInrRate={usdToInrRate}
-            editTrade={editingUniversalTrade}
           />
         </Suspense>
 
@@ -1915,7 +1789,6 @@ function App() {
         </Toaster>
       </div>
     </ExchangeRateProvider>
-    </MotionConfig>
   );
 }
 

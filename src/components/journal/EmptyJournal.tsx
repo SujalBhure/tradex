@@ -1,5 +1,7 @@
 import React, { useRef, useState } from 'react';
-import { BarChart3, Plus, Upload } from 'lucide-react';
+import { motion } from 'framer-motion';
+import { PlusCircle, BarChart3, Upload } from 'lucide-react';
+import { SpotlightCard, TrueFocus } from '../ui/reactbits';
 
 interface EmptyJournalProps {
   onAddTradeClick: () => void;
@@ -7,13 +9,18 @@ interface EmptyJournalProps {
 }
 
 export const EmptyJournal: React.FC<EmptyJournalProps> = ({ onAddTradeClick, onImportCsv }) => {
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const [isImporting, setIsImporting] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const handleImportFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    event.target.value = '';
+  const handleImportClick = () => {
+    fileInputRef.current?.click();
+  };
+
+  const handleImportFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
+
     setIsImporting(true);
     try {
       await onImportCsv(file);
@@ -23,38 +30,63 @@ export const EmptyJournal: React.FC<EmptyJournalProps> = ({ onAddTradeClick, onI
   };
 
   return (
-    <div className="glass-card flex flex-col items-center justify-center text-center px-6 py-14 sm:py-16">
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept=".csv,.xlsx,.xls,.htm,.html,text/csv,text/html,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-        className="hidden"
-        onChange={handleImportFileChange}
-      />
-      <div className="w-12 h-12 rounded-xl bg-[#141923] border border-white/[0.08] flex items-center justify-center mb-4">
-        <BarChart3 className="w-5 h-5 text-[#34D399]" />
-      </div>
-      <h2 className="text-lg sm:text-xl font-bold text-text-primary tracking-tight">
-        Track. Analyze. Refine.
-      </h2>
-      <p className="text-text-secondary max-w-sm mt-1.5 mb-6 text-xs sm:text-sm leading-relaxed">
-        No trades logged in this account yet. Record your first position manually, speak it aloud, or import an MT5/broker statement.
-      </p>
-      <div className="flex flex-wrap items-center justify-center gap-2.5">
-        <button type="button" onClick={onAddTradeClick} className="primary-button h-9 px-4 text-xs flex items-center gap-1.5">
-          <Plus className="w-4 h-4 stroke-[2.5]" />
-          Add First Trade
-        </button>
-        <button
-          type="button"
-          disabled={isImporting}
-          onClick={() => fileInputRef.current?.click()}
-          className="secondary-button h-9 px-4 text-xs flex items-center gap-1.5"
+    <motion.div
+      initial={{ opacity: 0, scale: 0.95 }}
+      animate={{ opacity: 1, scale: 1 }}
+      transition={{ duration: 0.5 }}
+      className="w-full"
+    >
+      <SpotlightCard
+        spotlightColor="rgba(0, 255, 136, 0.12)"
+        className="glass-card flex flex-col items-center justify-center text-center p-10 sm:p-14 !rounded-2xl"
+      >
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".csv,text/csv"
+          className="hidden"
+          onChange={handleImportFileChange}
+        />
+        <div className="w-16 h-16 sm:w-20 sm:h-20 bg-primary/10 border border-primary/20 rounded-2xl flex items-center justify-center mb-6 shadow-lg shadow-primary/10">
+          <BarChart3 className="w-8 h-8 sm:w-10 sm:h-10 text-primary" />
+        </div>
+        
+        <div className="mb-4">
+          <TrueFocus
+            sentence="Track. Analyze. Profit."
+            className="text-lg sm:text-2xl font-extrabold tracking-wide text-text-primary"
+            borderColor="#00FF88"
+            glowColor="rgba(0, 255, 136, 0.4)"
+          />
+        </div>
+        
+        <h2 className="text-xl sm:text-2xl font-bold text-text-primary mb-2">Your Journal is Empty</h2>
+        <p className="text-text-secondary max-w-sm mb-6 text-xs sm:text-sm">
+          Start by logging your first trade or import existing history to unleash full performance analytics.
+        </p>
+
+      <div className="flex flex-wrap items-center justify-center gap-3">
+        <motion.button
+          onClick={onAddTradeClick}
+          className="bg-primary hover:bg-primary-600 text-white font-semibold py-3 px-6 rounded-xl transition-all duration-200 flex items-center justify-center space-x-2"
+          whileHover={{ scale: 1.05 }}
+          whileTap={{ scale: 0.95 }}
         >
-          <Upload className="w-3.5 h-3.5" />
-          {isImporting ? 'Importing...' : 'Import CSV / MT5'}
-        </button>
+          <PlusCircle className="w-5 h-5" />
+          <span>Add Your First Trade</span>
+        </motion.button>
+        <motion.button
+          onClick={handleImportClick}
+          disabled={isImporting}
+          className="bg-background-light hover:bg-white/10 text-text-secondary font-semibold py-3 px-6 rounded-xl transition-all duration-200 flex items-center justify-center space-x-2 disabled:opacity-60"
+          whileHover={{ scale: 1.05 }}
+          whileTap={{ scale: 0.95 }}
+        >
+          <Upload className="w-5 h-5" />
+          <span>{isImporting ? 'Importing...' : 'Import CSV'}</span>
+        </motion.button>
       </div>
-    </div>
+      </SpotlightCard>
+    </motion.div>
   );
 };

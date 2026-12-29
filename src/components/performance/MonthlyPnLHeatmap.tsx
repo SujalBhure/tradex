@@ -175,7 +175,7 @@ export const MonthlyPnLHeatmap: React.FC<MonthlyPnLHeatmapProps> = ({ trades }) 
   };
 
   return (
-    <GlassCard className="h-full overflow-hidden min-h-[260px] flex flex-col justify-between">
+    <GlassCard className="overflow-hidden min-h-[400px] flex flex-col justify-between">
       <AnimatePresence mode="wait" initial={false}>
         {/* ===================== LEVEL 1: YEAR OVERVIEW (12 MONTHS) ===================== */}
         {viewLevel === 'year' && (
