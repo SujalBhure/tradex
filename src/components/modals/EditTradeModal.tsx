@@ -238,7 +238,9 @@ export const EditTradeModal: React.FC<EditTradeModalProps> = ({
       const quantityFromMargin = entryPriceNum > 0 && data.leverage > 0 ? (margin * data.leverage) / entryPriceNum : 0;
       const resolvedQuantity = isOtherTrade ? quantityFromMargin : quantityNum;
       const resolvedLots = isOtherTrade ? 0 : lotsNum;
-      const fees = calculateFees(resolvedQuantity, entryPriceNum);
+      // Preserve real imported/synced fees unless the trade had none or size/entry changed significantly
+      const sizeChanged = Math.abs(resolvedQuantity - trade.quantity) > 1e-9 || Math.abs(entryPriceNum - trade.entryPrice) > 1e-9;
+      const fees = trade.fees > 0 && !sizeChanged ? trade.fees : calculateFees(resolvedQuantity, entryPriceNum);
 
       const updatedTrade: Trade = {
         ...trade,
@@ -270,8 +272,6 @@ export const EditTradeModal: React.FC<EditTradeModalProps> = ({
       }
 
       await onUpdateTrade(updatedTrade);
-      
-      toast.success('Trade updated successfully!');
       onClose();
     } catch (error) {
       toast.error((error as Error).message || 'Failed to update trade.');

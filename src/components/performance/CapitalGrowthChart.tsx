@@ -69,10 +69,11 @@ export const CapitalGrowthChart: React.FC<CapitalGrowthChartProps> = ({ trades, 
       });
 
     const sortedTrades = filteredTrades.sort((a, b) => new Date(a.closedAt!).getTime() - new Date(b.closedAt!).getTime());
+    const earliestTrade = [...trades].sort((a, b) => new Date(a.openedAt).getTime() - new Date(b.openedAt).getTime())[0];
 
     let runningCapital = startingCapitalForRange;
     const data = [{ 
-      date: startDate ? startDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : (trades.length > 0 ? new Date(trades[trades.length-1].openedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : 'Start'), 
+      date: startDate ? startDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : (earliestTrade ? new Date(earliestTrade.openedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : 'Start'), 
       capital: startingCapitalForRange 
     }];
 
@@ -109,9 +110,9 @@ export const CapitalGrowthChart: React.FC<CapitalGrowthChartProps> = ({ trades, 
               key={range}
               onClick={() => setTimeRange(range)}
               className={clsx(
-                "px-3 py-1 text-sm font-medium rounded-md transition-colors",
+                "px-3 py-1 text-xs font-semibold rounded-md transition-colors",
                 timeRange === range
-                  ? 'bg-primary text-white'
+                  ? 'bg-primary text-[#04130D]'
                   : 'text-text-secondary hover:bg-white/5'
               )}
             >
@@ -122,23 +123,23 @@ export const CapitalGrowthChart: React.FC<CapitalGrowthChartProps> = ({ trades, 
       </div>
       
       {chartData.length > 1 ? (
-        <div style={{ width: '100%', height: 300 }}>
+        <div style={{ width: '100%', height: 280 }}>
           <ResponsiveContainer>
             <AreaChart
               data={chartData}
-              margin={{ top: 10, right: 10, left: 0, bottom: 0 }}
+              margin={{ top: 10, right: 16, left: 6, bottom: 4 }}
             >
               <defs>
                 <linearGradient id="colorCapital" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="#00FF88" stopOpacity={0.4}/>
-                  <stop offset="95%" stopColor="#00FF88" stopOpacity={0}/>
+                  <stop offset="5%" stopColor="#10B981" stopOpacity={0.28}/>
+                  <stop offset="95%" stopColor="#10B981" stopOpacity={0}/>
                 </linearGradient>
               </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke="#333333" />
-              <XAxis dataKey="date" stroke="#888888" fontSize={11} tickLine={false} axisLine={false} interval="auto" />
-              <YAxis stroke="#888888" fontSize={11} tickLine={false} axisLine={false} width={62} tickFormatter={(value) => formatByMarket(value as number, 0)} domain={['dataMin - 10', 'dataMax + 10']} />
+              <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
+              <XAxis dataKey="date" stroke="#64748B" fontSize={11} tickLine={false} axisLine={false} interval="auto" padding={{ left: 14, right: 14 }} />
+              <YAxis stroke="#64748B" fontSize={11} tickLine={false} axisLine={false} width={72} tickFormatter={(value) => formatByMarket(value as number, 0)} domain={['dataMin - 10', 'dataMax + 10']} />
               <Tooltip content={<CustomTooltip formatter={(value: number) => formatByMarket(value, 2)} />} />
-              <Area type="monotone" dataKey="capital" stroke="#00FF88" strokeWidth={2} fill="url(#colorCapital)" />
+              <Area type="monotone" dataKey="capital" stroke="#10B981" strokeWidth={2} fill="url(#colorCapital)" />
             </AreaChart>
           </ResponsiveContainer>
         </div>

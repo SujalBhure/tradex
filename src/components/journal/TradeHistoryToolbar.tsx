@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Filter, Calendar, Trash2, X, PlusCircle, FileDown, RotateCcw, Upload, Zap, Layers } from 'lucide-react';
+import { Filter, Calendar, Trash2, X, PlusCircle, FileDown, RotateCcw, Upload, Layers } from 'lucide-react';
 import { JournalFilterStatus, Trade, TradingSetup } from '../../types/trading';
 import { formatCurrency, formatPercentage } from '../../utils/tradingCalculations';
 
@@ -15,7 +15,6 @@ interface TradeHistoryToolbarProps {
   onImportCsv: (file: File) => Promise<void> | void;
   onAddTradeClick: () => void;
   onResetJournalClick: () => void;
-  onOpenDeltaSync?: () => void;
   sortOrder?: 'newest' | 'oldest';
   setSortOrder?: (order: 'newest' | 'oldest') => void;
   setups?: TradingSetup[];
@@ -70,7 +69,6 @@ export const TradeHistoryToolbar: React.FC<TradeHistoryToolbarProps> = ({
   onImportCsv,
   onAddTradeClick,
   onResetJournalClick,
-  onOpenDeltaSync,
   sortOrder,
   setSortOrder,
   setups,
@@ -173,7 +171,7 @@ export const TradeHistoryToolbar: React.FC<TradeHistoryToolbarProps> = ({
       <input
         ref={fileInputRef}
         type="file"
-        accept=".csv,text/csv"
+        accept=".csv,.xlsx,.xls,.htm,.html,text/csv,text/html,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
         className="hidden"
         onChange={handleImportFileChange}
       />
@@ -287,18 +285,6 @@ export const TradeHistoryToolbar: React.FC<TradeHistoryToolbarProps> = ({
               <FileDown className="w-4 h-4" />
               <span className="text-xs sm:text-sm">{isExporting ? 'Exporting...' : 'Export'}</span>
           </motion.button>
-          {onOpenDeltaSync && (
-            <motion.button
-              onClick={onOpenDeltaSync}
-              className="bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-400 border border-cyan-500/30 font-semibold py-2 px-3 sm:px-4 rounded-xl transition-all duration-200 flex items-center justify-center space-x-1.5"
-              whileHover={{ scale: 1.03 }}
-              whileTap={{ scale: 0.97 }}
-              title="Sync trades automatically from Delta Exchange India"
-            >
-              <Zap className="w-4 h-4 text-cyan-400" />
-              <span className="text-xs sm:text-sm">Delta Sync</span>
-            </motion.button>
-          )}
           {onOpenManageSetups && (
             <motion.button
               onClick={onOpenManageSetups}

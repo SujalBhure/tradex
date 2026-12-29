@@ -1,4 +1,4 @@
-import { SelfJournalEntry, GoalItem, KnowledgeItem, TradingNote, AIConfig } from '../types/aiJournal';
+import { SelfJournalEntry, GoalItem, KnowledgeItem, TradingNote, AIConfig, AIChatMessage } from '../types/aiJournal';
 import { supabase } from '../lib/supabase';
 
 const SELF_JOURNAL_KEY = 'tradex_self_journal_entries';

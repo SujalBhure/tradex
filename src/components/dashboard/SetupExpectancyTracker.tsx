@@ -304,15 +304,15 @@ export const SetupExpectancyTracker: React.FC<SetupExpectancyTrackerProps> = ({
           SETUPS PERFORMANCE BREAKDOWN ({sortedMetrics.length})
         </span>
 
-        <div className="flex items-center gap-1.5 bg-white/[0.03] p-1 rounded-lg border border-white/10">
-          <span className="text-slate-400 px-2 flex items-center gap-1">
-            <ArrowUpDown className="w-3 h-3" /> Sort:
+        <div className="flex flex-wrap items-center gap-1 bg-[#141923] p-1 rounded-lg border border-white/[0.08] max-w-full">
+          <span className="text-text-muted px-1 flex items-center shrink-0">
+            <ArrowUpDown className="w-3 h-3" />
           </span>
           {(
             [
-              { id: 'expectancy', label: 'Expectancy' },
-              { id: 'winRate', label: 'Win Rate' },
-              { id: 'totalPnL', label: 'Net P&L' },
+              { id: 'expectancy', label: 'Exp' },
+              { id: 'winRate', label: 'Win %' },
+              { id: 'totalPnL', label: 'P&L' },
               { id: 'totalTrades', label: 'Trades' },
             ] as const
           ).map((s) => (
@@ -320,10 +320,10 @@ export const SetupExpectancyTracker: React.FC<SetupExpectancyTrackerProps> = ({
               key={s.id}
               type="button"
               onClick={() => setSortField(s.id)}
-              className={`px-2.5 py-1 rounded-md transition-all font-medium ${
+              className={`px-2 py-1 rounded-md text-[11px] transition-colors font-medium whitespace-nowrap shrink-0 ${
                 sortField === s.id
-                  ? 'bg-emerald-500 text-white shadow-sm'
-                  : 'text-slate-400 hover:text-white hover:bg-white/[0.05]'
+                  ? 'bg-primary text-[#04130D]'
+                  : 'text-text-secondary hover:text-text-primary hover:bg-white/[0.05]'
               }`}
             >
               {s.label}
@@ -333,21 +333,28 @@ export const SetupExpectancyTracker: React.FC<SetupExpectancyTrackerProps> = ({
       </div>
 
       {/* Main Setups Performance Table (Desktop) */}
-      <div className="hidden md:block overflow-x-auto scrollbar-thin rounded-xl border border-white/10 bg-[#0d121a]">
+      <div className="hidden md:block overflow-x-auto rounded-xl border border-white/[0.08] bg-[#0A0D13]">
         <table className="w-full min-w-[800px] text-left text-xs">
-          <thead className="uppercase tracking-wider text-[11px] text-slate-400 bg-white/[0.02] border-b border-white/10">
+          <thead className="uppercase tracking-wider text-[11px] text-text-muted bg-[#141923] border-b border-white/[0.07]">
             <tr>
-              <th className="px-4 py-3 font-semibold">Setup</th>
-              <th className="px-4 py-3 font-semibold">Expectancy / Trade</th>
-              <th className="px-4 py-3 font-semibold">Formula Breakdown</th>
-              <th className="px-4 py-3 font-semibold">Win Rate</th>
-              <th className="px-4 py-3 font-semibold">Avg Win / Loss</th>
-              <th className="px-4 py-3 font-semibold">Net Realized P&L</th>
-              <th className="px-4 py-3 font-semibold">Trades</th>
-              <th className="px-4 py-3 font-semibold">Edge Status</th>
+              <th className="px-4 py-3 font-medium">Setup</th>
+              <th className="px-4 py-3 font-medium">Expectancy / Trade</th>
+              <th className="px-4 py-3 font-medium">Formula Breakdown</th>
+              <th className="px-4 py-3 font-medium">Win Rate</th>
+              <th className="px-4 py-3 font-medium">Avg Win / Loss</th>
+              <th className="px-4 py-3 font-medium">Net Realized P&L</th>
+              <th className="px-4 py-3 font-medium">Trades</th>
+              <th className="px-4 py-3 font-medium">Edge Status</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-white/5">
+          <tbody className="divide-y divide-white/[0.05]">
+            {sortedMetrics.length === 0 && (
+              <tr>
+                <td colSpan={8} className="px-4 py-8 text-center text-xs text-text-muted">
+                  No setups tagged yet. Assign a setup when logging or editing trades to measure expectancy per setup.
+                </td>
+              </tr>
+            )}
             {sortedMetrics.map((metric) => {
               const isPositive = metric.expectancy > 0;
               const isNegative = metric.expectancy < 0;

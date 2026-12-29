@@ -262,7 +262,6 @@ const onSubmit = async (data: TradeFormData) => {
     setIncludeFees(true);
     setFeePercent(DEFAULT_FEE_PERCENT.toString());
     onClose();
-    toast.success('Trade added successfully!');
   } catch (error) {
     toast.error('Failed to add trade. Please check your inputs.');
     console.error(error);

@@ -4,28 +4,28 @@ const config: CapacitorConfig = {
   appId: 'com.tradex.journal',
   appName: 'TradeX',
   webDir: 'dist',
-  backgroundColor: '#0a0e14',
+  backgroundColor: '#07090D',
   server: {
     androidScheme: 'https',
     cleartext: true,
   },
   plugins: {
     SplashScreen: {
-      launchShowDuration: 1500,
+      launchShowDuration: 1200,
       launchAutoHide: true,
-      backgroundColor: '#0a0e14',
+      backgroundColor: '#07090D',
       androidSplashResourceName: 'splash',
       androidScaleType: 'CENTER_CROP',
       showSpinner: false,
     },
     StatusBar: {
-      backgroundColor: '#0a0e14',
+      backgroundColor: '#07090D',
       style: 'DARK',
     },
   },
   android: {
     allowMixedContent: true,
-    backgroundColor: '#0a0e14',
+    backgroundColor: '#07090D',
   },
 };
 

@@ -162,7 +162,7 @@ export const PositionCalculator: React.FC<PositionCalculatorProps> = ({ initialC
     }
     
     const potentialLoss = riskAmount;
-    const riskRewardRatio = potentialLoss > 0 ? Math.abs(potentialProfit / potentialLoss) : 0;
+    const riskRewardRatio = potentialLoss > 0 && potentialProfit > 0 ? potentialProfit / potentialLoss : 0;
     const fees = calculateFees(quantity, entryPriceNum);
     
     return { lots, quantity, margin, potentialProfit, potentialLoss, riskRewardRatio, fees };
