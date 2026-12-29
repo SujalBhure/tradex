@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { GlassCard } from '../ui/GlassCard';
 import { Trade } from '../../types/trading';
+import { getTradeNetPnL } from '../../utils/tradingCalculations';
 import { CurrencyDisplay } from '../ui/CurrencyDisplay';
 import { CryptoLogo } from '../ui/CryptoLogo';
 import { 
@@ -81,7 +82,7 @@ export const MonthlyPnLHeatmap: React.FC<MonthlyPnLHeatmapProps> = ({ trades }) 
 
     yearTrades.forEach((trade) => {
       const monthIndex = new Date(trade.closedAt!).getMonth();
-      const pnl = trade.netPnl || 0;
+      const pnl = getTradeNetPnL(trade);
       stats[monthIndex].pnl += pnl;
       stats[monthIndex].totalTrades += 1;
       if (pnl > 0) stats[monthIndex].winningTrades += 1;
@@ -105,9 +106,9 @@ export const MonthlyPnLHeatmap: React.FC<MonthlyPnLHeatmapProps> = ({ trades }) 
     const days = Array.from({ length: daysInMonth }, (_, i) => {
       const dayNum = i + 1;
       const dayTrades = monthTrades.filter((t) => new Date(t.closedAt!).getDate() === dayNum);
-      const pnl = dayTrades.reduce((sum, t) => sum + (t.netPnl || 0), 0);
-      const wins = dayTrades.filter((t) => (t.netPnl || 0) > 0).length;
-      const losses = dayTrades.filter((t) => (t.netPnl || 0) < 0).length;
+      const pnl = dayTrades.reduce((sum, t) => sum + getTradeNetPnL(t), 0);
+      const wins = dayTrades.filter((t) => getTradeNetPnL(t) > 0).length;
+      const losses = dayTrades.filter((t) => getTradeNetPnL(t) < 0).length;
 
       return {
         dayNum,
@@ -134,7 +135,7 @@ export const MonthlyPnLHeatmap: React.FC<MonthlyPnLHeatmapProps> = ({ trades }) 
   }, [monthTrades, selectedDay]);
 
   const dayTotalPnl = useMemo(() => {
-    return dayTrades.reduce((sum, t) => sum + (t.netPnl || 0), 0);
+    return dayTrades.reduce((sum, t) => sum + getTradeNetPnL(t), 0);
   }, [dayTrades]);
 
   // Color helper
@@ -469,7 +470,7 @@ export const MonthlyPnLHeatmap: React.FC<MonthlyPnLHeatmapProps> = ({ trades }) 
                 </div>
               ) : (
                 dayTrades.map((trade, idx) => {
-                  const isProfit = (trade.netPnl || 0) >= 0;
+                  const isProfit = getTradeNetPnL(trade) >= 0;
                   const tradeTime = trade.closedAt
                     ? new Date(trade.closedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
                     : undefined;
@@ -505,7 +506,7 @@ export const MonthlyPnLHeatmap: React.FC<MonthlyPnLHeatmapProps> = ({ trades }) 
                         <div className="flex items-center gap-3">
                           <div className="text-right">
                             <CurrencyDisplay
-                              value={trade.netPnl || 0}
+                              value={getTradeNetPnL(trade)}
                               className={clsx(
                                 'text-sm font-bold justify-end',
                                 isProfit ? 'text-success' : 'text-danger'

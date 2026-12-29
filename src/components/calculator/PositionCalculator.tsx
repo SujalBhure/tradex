@@ -4,16 +4,22 @@ import { Calculator, DollarSign, ShieldCheck, BarChart } from 'lucide-react';
 import { GlassCard } from '../ui/GlassCard';
 import { CryptoSelect } from '../ui/CryptoSelect';
 import { CustomSelect } from '../ui/CustomSelect';
+import { LeverageSlider } from '../ui/LeverageSlider';
 import { CurrencyDisplay } from '../ui/CurrencyDisplay';
-import { 
+import { BrokerType } from '../../types/trading';
+import {
   calculateMargin,
   calculatePositionSize,
-  formatCurrency,
   formatNumber,
-  calculateFees,
+  calculateBrokerFees,
+  getFundingPipsDefaultLeverage,
+  getFundingPipsFeeDescription,
+  getFundingPipsUnitLabel,
+  getLotSize,
+  FUNDING_PIPS_5K_2STEP_PRO,
 } from '../../utils/tradingCalculations';
-import { MarketType, getSymbolsForMarket } from '../../utils/market';
-import { TrueFocus, ShinyText } from '../ui/reactbits';
+import { MarketType, getSymbolsForBroker } from '../../utils/market';
+import { TrueFocus } from '../ui/reactbits';
 
 interface PositionCalculatorProps {
   initialCapital: number;
@@ -21,6 +27,8 @@ interface PositionCalculatorProps {
 }
 
 type Inputs = {
+  broker: BrokerType;
+  swapFree: boolean;
   totalCapital: string;
   riskAmount: string;
   riskPercent: string;
@@ -32,12 +40,10 @@ type Inputs = {
   leverage: number;
 };
 
-const LEVERAGE_OPTIONS = [25, 50, 100, 200].map(l => ({ value: l, label: `${l}x` }));
 const SIDE_OPTIONS = [
   { value: 'long', label: 'Long' },
   { value: 'short', label: 'Short' },
 ];
-
 
 const CalculatorInput = ({ label, name, value, onChange, type = 'number', adornment }: any) => (
   <div>
@@ -57,14 +63,14 @@ const CalculatorInput = ({ label, name, value, onChange, type = 'number', adornm
   </div>
 );
 
-export const PositionCalculator: React.FC<PositionCalculatorProps> = ({ initialCapital, market }) => {
-  const symbols = useMemo(() => getSymbolsForMarket(market), [market]);
-  const currencyAdornment = '$';
+export const PositionCalculator: React.FC<PositionCalculatorProps> = ({ initialCapital }) => {
   const [inputs, setInputs] = useState<Inputs>({
+    broker: 'delta',
+    swapFree: false,
     totalCapital: initialCapital > 0 ? initialCapital.toString() : '',
     riskAmount: '',
     riskPercent: '',
-    symbol: symbols[0] || 'BTC',
+    symbol: 'BTC',
     side: 'long',
     entryPrice: '',
     stopLoss: '',
@@ -72,23 +78,49 @@ export const PositionCalculator: React.FC<PositionCalculatorProps> = ({ initialC
     leverage: 25,
   });
 
+  const symbols = useMemo(() => getSymbolsForBroker(inputs.broker), [inputs.broker]);
+  const isMT5 = inputs.broker === 'mt5';
+  const currencyAdornment = '$';
+
+  const recommendedMt5Leverage = useMemo(
+    () => (isMT5 ? getFundingPipsDefaultLeverage(inputs.symbol, inputs.swapFree) : undefined),
+    [isMT5, inputs.symbol, inputs.swapFree]
+  );
+
   useEffect(() => {
-    if (initialCapital > 0) {
-      setInputs(prev => ({...prev, totalCapital: initialCapital.toString()}));
+    if (initialCapital > 0 && inputs.broker === 'delta') {
+      setInputs((prev) => ({ ...prev, totalCapital: initialCapital.toString() }));
     }
   }, [initialCapital]);
 
-  useEffect(() => {
+  const handleBrokerChange = (broker: BrokerType) => {
+    const nextSymbols = getSymbolsForBroker(broker);
+    const nextSymbol = nextSymbols[0] || (broker === 'mt5' ? 'XAUUSD' : 'BTC');
     setInputs((prev) => {
-      if (symbols.includes(prev.symbol)) return prev;
-      return { ...prev, symbol: symbols[0] || 'BTC' };
+      const nextCapital =
+        broker === 'mt5' && (!prev.totalCapital || parseFloat(prev.totalCapital) === initialCapital)
+          ? String(FUNDING_PIPS_5K_2STEP_PRO.accountSize)
+          : broker === 'delta' && initialCapital > 0
+          ? String(initialCapital)
+          : prev.totalCapital;
+      const capNum = parseFloat(nextCapital) || 0;
+      const riskPct = parseFloat(prev.riskPercent) || 0;
+      const riskAmt = capNum > 0 && riskPct > 0 ? ((capNum * riskPct) / 100).toFixed(2) : prev.riskAmount;
+      return {
+        ...prev,
+        broker,
+        symbol: nextSymbol,
+        totalCapital: nextCapital,
+        riskAmount: riskAmt,
+        leverage: broker === 'mt5' ? getFundingPipsDefaultLeverage(nextSymbol, prev.swapFree) : 25,
+      };
     });
-  }, [symbols]);
+  };
 
   const handleInputChange = useCallback((e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     const { name, value } = e.target;
-    
-    setInputs(prev => {
+
+    setInputs((prev) => {
       const newInputs = { ...prev, [name]: value };
       const totalCapital = parseFloat(newInputs.totalCapital) || 0;
 
@@ -109,36 +141,46 @@ export const PositionCalculator: React.FC<PositionCalculatorProps> = ({ initialC
         const newRiskPercent = (riskAmount / totalCapital) * 100;
         newInputs.riskPercent = isNaN(newRiskPercent) ? '' : newRiskPercent.toFixed(2);
       }
-      
+
       return newInputs;
     });
   }, []);
 
   const handleSymbolChange = (symbol: string) => {
-    setInputs(prev => ({ ...prev, symbol }));
+    setInputs((prev) => ({
+      ...prev,
+      symbol,
+      leverage: prev.broker === 'mt5' ? getFundingPipsDefaultLeverage(symbol, prev.swapFree) : prev.leverage,
+    }));
   };
-  
+
   const handleLeverageChange = (leverage: number) => {
-      setInputs(prev => ({ ...prev, leverage }));
+    setInputs((prev) => ({ ...prev, leverage }));
   };
 
   const handleSideChange = (side: string | number) => {
     if (side === 'long' || side === 'short') {
-      setInputs(prev => ({ ...prev, side: side as 'long' | 'short' }));
+      setInputs((prev) => ({ ...prev, side: side as 'long' | 'short' }));
     }
   };
 
   const calculations = useMemo(() => {
-    const { totalCapital, riskPercent, entryPrice, stopLoss, target, symbol, side, leverage } = inputs;
+    const { broker, swapFree, totalCapital, riskPercent, entryPrice, stopLoss, target, symbol, side, leverage } = inputs;
 
     const totalCapitalNum = parseFloat(totalCapital) || 0;
     const riskPercentNum = parseFloat(riskPercent) || 0;
     const entryPriceNum = parseFloat(entryPrice) || 0;
     const stopLossNum = parseFloat(stopLoss) || 0;
     const targetNum = parseFloat(target) || 0;
-    const leverageNum = parseInt(leverage.toString(), 10) || 1;
+    const leverageNum = Math.min(200, Math.max(1, parseInt(leverage.toString(), 10) || 1));
 
-    if (totalCapitalNum <= 0 || riskPercentNum <= 0 || entryPriceNum <= 0 || stopLossNum <= 0 || Math.abs(entryPriceNum - stopLossNum) === 0) {
+    if (
+      totalCapitalNum <= 0 ||
+      riskPercentNum <= 0 ||
+      entryPriceNum <= 0 ||
+      stopLossNum <= 0 ||
+      Math.abs(entryPriceNum - stopLossNum) === 0
+    ) {
       return { lots: 0, quantity: 0, margin: 0, potentialProfit: 0, potentialLoss: 0, riskRewardRatio: 0, fees: 0 };
     }
 
@@ -147,26 +189,32 @@ export const PositionCalculator: React.FC<PositionCalculatorProps> = ({ initialC
       riskPercentNum,
       entryPriceNum,
       stopLossNum,
-      symbol
+      symbol,
+      broker
     );
-    
-    const margin = calculateMargin(quantity, entryPriceNum, leverageNum);
-    
+
+    const margin = calculateMargin(quantity, entryPriceNum, leverageNum, symbol, broker);
+
     let potentialProfit = 0;
     if (targetNum > 0) {
-        if (side === 'long') {
-            potentialProfit = (targetNum - entryPriceNum) * quantity;
-        } else { // short
-            potentialProfit = (entryPriceNum - targetNum) * quantity;
-        }
+      if (side === 'long') {
+        potentialProfit = (targetNum - entryPriceNum) * quantity;
+      } else {
+        potentialProfit = (entryPriceNum - targetNum) * quantity;
+      }
+      if (broker === 'mt5' && symbol.toUpperCase().startsWith('USD') && symbol.length === 6) {
+        potentialProfit = potentialProfit / targetNum;
+      }
     }
-    
+
     const potentialLoss = riskAmount;
     const riskRewardRatio = potentialLoss > 0 ? Math.abs(potentialProfit / potentialLoss) : 0;
-    const fees = calculateFees(quantity, entryPriceNum);
-    
+    const fees = calculateBrokerFees(lots, quantity, entryPriceNum, symbol, broker, { swapFree });
+
     return { lots, quantity, margin, potentialProfit, potentialLoss, riskRewardRatio, fees };
   }, [inputs]);
+
+  const contractSize = getLotSize(inputs.symbol, inputs.broker);
 
   return (
     <motion.div
@@ -180,10 +228,10 @@ export const PositionCalculator: React.FC<PositionCalculatorProps> = ({ initialC
           <div className="w-10 h-10 bg-primary rounded-xl flex items-center justify-center shadow-md shadow-primary/20 shrink-0">
             <Calculator className="w-5 h-5 text-black" />
           </div>
-            <div>
-              <h1 className="text-2xl font-bold text-text-primary">Position Calculator</h1>
-              <p className="text-xs text-text-muted">Smart Risk & Margin Allocation Engine</p>
-            </div>
+          <div>
+            <h1 className="text-2xl font-bold text-text-primary">Position Calculator</h1>
+            <p className="text-xs text-text-muted">Smart Risk &amp; Margin Allocation Engine</p>
+          </div>
         </div>
 
         <div className="hidden sm:block">
@@ -196,12 +244,62 @@ export const PositionCalculator: React.FC<PositionCalculatorProps> = ({ initialC
         </div>
       </div>
 
+      {/* Broker Selector */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-xl bg-black/40 border border-border">
+        <div className="flex items-center gap-1.5 p-1 rounded-lg bg-[#141422] border border-white/10 w-fit">
+          <button
+            type="button"
+            onClick={() => handleBrokerChange('delta')}
+            className={`px-3.5 py-1.5 rounded-md text-xs font-semibold transition-all ${
+              !isMT5 ? 'bg-primary text-black shadow' : 'text-text-secondary hover:text-white'
+            }`}
+          >
+            Delta Exchange
+          </button>
+          <button
+            type="button"
+            onClick={() => handleBrokerChange('mt5')}
+            className={`px-3.5 py-1.5 rounded-md text-xs font-semibold transition-all ${
+              isMT5 ? 'bg-primary text-black shadow' : 'text-text-secondary hover:text-white'
+            }`}
+          >
+            MT5 (FundingPips)
+          </button>
+        </div>
+
+        {isMT5 ? (
+          <div className="flex flex-wrap items-center gap-3 text-[11px] text-text-secondary">
+            <span>
+              <strong className="text-primary">2-Step Pro $5K:</strong> Daily DD $150 (3%) · Max DD $300 (6% static) · Target $300
+            </span>
+            <label className="inline-flex items-center gap-1.5 cursor-pointer text-text-primary">
+              <input
+                type="checkbox"
+                checked={inputs.swapFree}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  setInputs((prev) => ({
+                    ...prev,
+                    swapFree: checked,
+                    leverage: getFundingPipsDefaultLeverage(prev.symbol, checked),
+                  }));
+                }}
+                className="accent-[#00FF88]"
+              />
+              Swap-Free / Swing ($10/lot)
+            </label>
+          </div>
+        ) : (
+          <span className="text-[11px] text-text-muted">Delta Exchange India contract multipliers &amp; 0.118% fee</span>
+        )}
+      </div>
+
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6">
         <div className="lg:col-span-2 space-y-4 sm:space-y-5">
           <GlassCard className="!p-4 sm:!p-5">
             <h3 className="text-base sm:text-lg font-semibold text-text-primary mb-3 flex items-center gap-2">
               <ShieldCheck className="w-5 h-5 text-primary" />
-              Account & Risk
+              Account &amp; Risk
             </h3>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3 sm:gap-4">
               <CalculatorInput label="Total Capital" name="totalCapital" value={inputs.totalCapital} onChange={handleInputChange} adornment={currencyAdornment} />
@@ -209,36 +307,42 @@ export const PositionCalculator: React.FC<PositionCalculatorProps> = ({ initialC
               <CalculatorInput label="Risk Percent" name="riskPercent" value={inputs.riskPercent} onChange={handleInputChange} adornment="%" />
             </div>
           </GlassCard>
+
           <GlassCard className="!p-4 sm:!p-5">
             <h3 className="text-base sm:text-lg font-semibold text-text-primary mb-3 flex items-center gap-2">
               <BarChart className="w-5 h-5 text-primary" />
               Market Parameters
             </h3>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4">
-               <div>
-                 <CryptoSelect
-                    label="Symbol"
-                    options={symbols}
-                    value={inputs.symbol}
-                    onChange={handleSymbolChange}
-                  />
+              <div>
+                <CryptoSelect
+                  label="Symbol"
+                  options={symbols}
+                  value={inputs.symbol}
+                  onChange={handleSymbolChange}
+                />
+                {isMT5 && (
+                  <p className="text-[11px] text-text-muted mt-1">
+                    Contract: 1 lot = {contractSize.toLocaleString()} {getFundingPipsUnitLabel(inputs.symbol).split(' ')[0]} · Fee: {getFundingPipsFeeDescription(inputs.symbol, inputs.swapFree)}
+                  </p>
+                )}
               </div>
               <div>
                 <CustomSelect
-                    label="Side"
-                    name="side"
-                    options={SIDE_OPTIONS}
-                    value={inputs.side}
-                    onChange={handleSideChange}
+                  label="Side"
+                  name="side"
+                  options={SIDE_OPTIONS}
+                  value={inputs.side}
+                  onChange={handleSideChange}
                 />
               </div>
-              <div className="md:col-span-2">
-                <CustomSelect
-                    label="Leverage"
-                    name="leverage"
-                    options={LEVERAGE_OPTIONS}
-                    value={inputs.leverage}
-                    onChange={handleLeverageChange}
+              <div className="md:col-span-2 pt-1">
+                <LeverageSlider
+                  label="Leverage (1x – 200x)"
+                  value={inputs.leverage}
+                  onChange={handleLeverageChange}
+                  recommended={recommendedMt5Leverage}
+                  recommendedLabel={recommendedMt5Leverage ? `FP ${recommendedMt5Leverage}x` : undefined}
                 />
               </div>
               <CalculatorInput label="Entry Price" name="entryPrice" value={inputs.entryPrice} onChange={handleInputChange} adornment={currencyAdornment} />
@@ -258,12 +362,28 @@ export const PositionCalculator: React.FC<PositionCalculatorProps> = ({ initialC
             </h3>
             <div className="space-y-4">
               <div className="flex justify-between items-center gap-2">
+                <span className="text-text-secondary text-sm shrink-0">Broker</span>
+                <span className="text-primary text-xs font-semibold">
+                  {isMT5 ? 'MT5 · FundingPips' : 'Delta Exchange'}
+                </span>
+              </div>
+              <div className="flex justify-between items-center gap-2">
                 <span className="text-text-secondary text-sm shrink-0">Lots</span>
-                <span className="text-text-primary font-medium">{formatNumber(calculations.lots, 4)}</span>
+                <span className="text-text-primary font-medium tabular-nums">
+                  {formatNumber(calculations.lots, isMT5 ? 2 : 4)}
+                </span>
               </div>
               <div className="flex justify-between items-center gap-2">
                 <span className="text-text-secondary text-sm shrink-0">Quantity</span>
-                <span className="text-text-primary font-medium">{formatNumber(calculations.quantity, 4)}</span>
+                <span className="text-text-primary font-medium tabular-nums">
+                  {formatNumber(calculations.quantity, isMT5 && contractSize >= 100 ? 0 : 4)}
+                </span>
+              </div>
+              <div className="flex justify-between items-center gap-2">
+                <span className="text-text-secondary text-sm shrink-0">
+                  {isMT5 ? 'FundingPips Fees (RT)' : 'Delta Fees (Est.)'}
+                </span>
+                <CurrencyDisplay value={calculations.fees} className="text-amber-400 font-medium justify-end" inrContainerClassName="flex-col items-end" />
               </div>
               <hr className="border-border/50" />
               <div className="flex justify-between items-center gap-2">
@@ -280,12 +400,14 @@ export const PositionCalculator: React.FC<PositionCalculatorProps> = ({ initialC
               </div>
               <div className="flex justify-between items-center gap-2">
                 <span className="text-text-secondary text-sm shrink-0">Risk/Reward Ratio</span>
-                <span className="text-text-primary font-medium">1 : {calculations.riskRewardRatio.toFixed(2)}</span>
+                <span className="text-text-primary font-medium tabular-nums">1 : {calculations.riskRewardRatio.toFixed(2)}</span>
               </div>
             </div>
-             <div className="mt-6 p-3 bg-background-light rounded-lg">
+            <div className="mt-6 p-3 bg-background-light rounded-lg">
               <p className="text-xs text-gray-400 leading-relaxed">
-                Position size is calculated based on your risk parameters to ensure you don't lose more than your specified risk amount.
+                {isMT5
+                  ? `MT5 mode uses standard contract sizes and FundingPips 2-Step Pro fees (${getFundingPipsFeeDescription(inputs.symbol, inputs.swapFree)}).`
+                  : "Position size is calculated based on your risk parameters to ensure you don't lose more than your specified risk amount."}
               </p>
             </div>
           </GlassCard>

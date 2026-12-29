@@ -42,7 +42,7 @@ export const CloseTradeModal: React.FC<CloseTradeModalProps> = ({ isOpen, onClos
     if (!isPartialClose) return;
 
     const { lotsToClose, quantityToClose } = allWatchedFields;
-    const lotSize = getLotSize(trade.symbol);
+    const lotSize = getLotSize(trade.symbol, trade.broker || 'delta');
 
     if (lastEditedField.current === 'lots') {
       const lotsNum = parseFloat(lotsToClose || '0');

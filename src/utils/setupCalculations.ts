@@ -1,4 +1,5 @@
 import { Trade, TradingSetup, SetupExpectancyMetric } from '../types/trading';
+import { getTradeNetPnL } from './tradingCalculations';
 
 export const SETUP_PALETTE_COLORS = [
   '#10b981', // Emerald
@@ -114,13 +115,13 @@ export function calculateSetupExpectancy(
     const isUnassigned = setupName === 'Unassigned';
     const totalTrades = tradeList.length;
     const closedTrades = tradeList.filter(
-      (t) => t.status === 'closed' && typeof t.netPnl === 'number'
+      (t) => t.status === 'closed' && (typeof t.netPnl === 'number' || typeof t.grossPnl === 'number')
     );
     const openTrades = tradeList.filter((t) => t.status === 'open');
 
-    const winningTrades = closedTrades.filter((t) => (t.netPnl || 0) > 0);
-    const losingTrades = closedTrades.filter((t) => (t.netPnl || 0) < 0);
-    const breakEvenTrades = closedTrades.filter((t) => (t.netPnl || 0) === 0);
+    const winningTrades = closedTrades.filter((t) => getTradeNetPnL(t) > 0);
+    const losingTrades = closedTrades.filter((t) => getTradeNetPnL(t) < 0);
+    const breakEvenTrades = closedTrades.filter((t) => getTradeNetPnL(t) === 0);
 
     const closedCount = closedTrades.length;
     const winCount = winningTrades.length;
@@ -135,9 +136,9 @@ export function calculateSetupExpectancy(
     const winRate = winRateDecimal * 100;
     const lossRate = lossRateDecimal * 100;
 
-    const grossProfit = winningTrades.reduce((sum, t) => sum + (t.netPnl || 0), 0);
-    const grossLoss = Math.abs(losingTrades.reduce((sum, t) => sum + (t.netPnl || 0), 0));
-    const totalPnL = closedTrades.reduce((sum, t) => sum + (t.netPnl || 0), 0);
+    const grossProfit = winningTrades.reduce((sum, t) => sum + getTradeNetPnL(t), 0);
+    const grossLoss = Math.abs(losingTrades.reduce((sum, t) => sum + getTradeNetPnL(t), 0));
+    const totalPnL = closedTrades.reduce((sum, t) => sum + getTradeNetPnL(t), 0);
 
     const avgWin = winCount > 0 ? grossProfit / winCount : 0;
     const avgLoss = lossCount > 0 ? grossLoss / lossCount : 0;

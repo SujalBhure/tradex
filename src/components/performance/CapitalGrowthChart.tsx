@@ -2,6 +2,7 @@ import React, { useCallback, useMemo, useState } from 'react';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { GlassCard } from '../ui/GlassCard';
 import { Trade } from '../../types/trading';
+import { getTradeNetPnL } from '../../utils/tradingCalculations';
 import { formatCurrency } from '../../utils/tradingCalculations';
 import { PieChart, TrendingUp } from 'lucide-react';
 import { clsx } from 'clsx';
@@ -65,7 +66,7 @@ export const CapitalGrowthChart: React.FC<CapitalGrowthChartProps> = ({ trades, 
       .filter(t => t.status === 'closed' && t.closedAt && startDate && new Date(t.closedAt) < startDate)
       .sort((a, b) => new Date(a.closedAt!).getTime() - new Date(b.closedAt!).getTime())
       .forEach(trade => {
-        startingCapitalForRange += trade.netPnl || 0;
+        startingCapitalForRange += getTradeNetPnL(trade);
       });
 
     const sortedTrades = filteredTrades.sort((a, b) => new Date(a.closedAt!).getTime() - new Date(b.closedAt!).getTime());
@@ -77,7 +78,7 @@ export const CapitalGrowthChart: React.FC<CapitalGrowthChartProps> = ({ trades, 
     }];
 
     sortedTrades.forEach(trade => {
-      runningCapital += trade.netPnl || 0;
+      runningCapital += getTradeNetPnL(trade);
       data.push({
         date: new Date(trade.closedAt!).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
         capital: runningCapital,

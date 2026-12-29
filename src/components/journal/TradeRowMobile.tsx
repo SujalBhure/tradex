@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Menu, Transition } from '@headlessui/react';
 import { ChevronDown, MoreVertical, Edit, Trash2, XCircle, TrendingUp, TrendingDown, Image as ImageIcon, Tag, X } from 'lucide-react';
 import { Trade, TradingSetup } from '../../types/trading';
-import { formatCurrency, formatPercentage } from '../../utils/tradingCalculations';
+import { formatPercentage, getTradeNetPnL } from '../../utils/tradingCalculations';
 import { CurrencyDisplay } from '../ui/CurrencyDisplay';
 import { clsx } from 'clsx';
 import { CryptoIcon } from '../ui/CryptoIcon';
@@ -39,8 +39,10 @@ export const TradeRowMobile: React.FC<TradeRowMobileProps> = ({
   const [isExpanded, setIsExpanded] = useState(false);
   const [showLightbox, setShowLightbox] = useState(false);
 
-  const isWin = trade.status === 'closed' && (trade.netPnl || 0) > 0;
-  const isLoss = trade.status === 'closed' && (trade.netPnl || 0) < 0;
+  const displayNetPnl = getTradeNetPnL(trade);
+  const displayRoi = trade.margin > 0 ? (displayNetPnl / trade.margin) * 100 : (trade.roi || 0);
+  const isWin = trade.status === 'closed' && displayNetPnl > 0;
+  const isLoss = trade.status === 'closed' && displayNetPnl < 0;
   const isPartial = Boolean(
     trade.tags?.includes('Partial Exit') ||
     trade.tags?.includes('Partial') ||
@@ -77,7 +79,14 @@ export const TradeRowMobile: React.FC<TradeRowMobileProps> = ({
           <div className="flex items-center gap-3">
             <CryptoIcon symbol={trade.symbol} size={32} />
             <div>
-              <p className="font-semibold text-text-primary">{trade.symbol}</p>
+              <div className="flex items-center gap-1.5">
+                <p className="font-semibold text-text-primary">{trade.symbol}</p>
+                {trade.broker === 'mt5' && (
+                  <span className="px-1.5 py-0.5 text-[9px] font-bold rounded bg-primary/15 text-primary border border-primary/30">
+                    MT5
+                  </span>
+                )}
+              </div>
               <div className={clsx('flex items-center gap-1 text-xs font-medium rounded-full w-fit', {
                   'text-success': trade.side === 'long',
                   'text-danger': trade.side === 'short',
@@ -174,9 +183,9 @@ export const TradeRowMobile: React.FC<TradeRowMobileProps> = ({
         <div>
           <p className="text-text-muted">Net P&L</p>
           <div className={clsx('font-bold', { 'text-success': isWin, 'text-danger': isLoss, 'text-text-secondary': trade.status === 'open' })}>
-            {trade.status === 'closed' ? <CurrencyDisplay value={trade.netPnl || 0} inrContainerClassName="flex-col items-start" /> : '-'}
+            {trade.status === 'closed' ? <CurrencyDisplay value={displayNetPnl} inrContainerClassName="flex-col items-start" /> : '-'}
           </div>
-          {trade.status === 'closed' && <p className="text-xs">{formatPercentage(trade.roi || 0)}</p>}
+          {trade.status === 'closed' && <p className="text-xs">{formatPercentage(displayRoi)}</p>}
         </div>
         <div className="text-right">
           <p className="text-text-muted">Entry / Exit</p>

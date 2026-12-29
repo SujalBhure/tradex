@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Menu, Transition } from '@headlessui/react';
 import { ChevronDown, MoreVertical, Edit, Trash2, XCircle, TrendingUp, TrendingDown, Image as ImageIcon, X } from 'lucide-react';
 import { Trade, TradingSetup } from '../../types/trading';
-import { formatCurrency, formatPercentage } from '../../utils/tradingCalculations';
+import { formatPercentage, getTradeNetPnL } from '../../utils/tradingCalculations';
 import { CurrencyDisplay } from '../ui/CurrencyDisplay';
 import { clsx } from 'clsx';
 import { CryptoIcon } from '../ui/CryptoIcon';
@@ -42,8 +42,10 @@ export const TradeRow: React.FC<TradeRowProps> = ({
   const [isExpanded, setIsExpanded] = useState(false);
   const [showLightbox, setShowLightbox] = useState(false);
 
-  const isWin = trade.status === 'closed' && (trade.netPnl || 0) > 0;
-  const isLoss = trade.status === 'closed' && (trade.netPnl || 0) < 0;
+  const displayNetPnl = getTradeNetPnL(trade);
+  const displayRoi = trade.margin > 0 ? (displayNetPnl / trade.margin) * 100 : (trade.roi || 0);
+  const isWin = trade.status === 'closed' && displayNetPnl > 0;
+  const isLoss = trade.status === 'closed' && displayNetPnl < 0;
   const isPartial = Boolean(
     trade.tags?.includes('Partial Exit') ||
     trade.tags?.includes('Partial') ||
@@ -98,7 +100,14 @@ export const TradeRow: React.FC<TradeRowProps> = ({
         <td className="px-3 lg:px-5 py-3.5 lg:py-4 font-medium text-text-primary whitespace-nowrap cursor-pointer" onClick={() => setIsExpanded(!isExpanded)}>
           <div className="flex items-center space-x-3">
             <CryptoIcon symbol={trade.symbol} size={32} />
-            <span className="font-semibold text-base">{trade.symbol}</span>
+            <div className="flex items-center gap-2">
+              <span className="font-semibold text-base">{trade.symbol}</span>
+              {trade.broker === 'mt5' && (
+                <span className="px-1.5 py-0.5 text-[10px] font-bold rounded bg-primary/15 text-primary border border-primary/30">
+                  MT5
+                </span>
+              )}
+            </div>
           </div>
         </td>
         <td className="px-3 lg:px-5 py-3.5 lg:py-4 cursor-pointer whitespace-nowrap" onClick={() => setIsExpanded(!isExpanded)}>
@@ -135,9 +144,9 @@ export const TradeRow: React.FC<TradeRowProps> = ({
           'text-danger': isLoss,
           'text-text-secondary': trade.status === 'open',
         })} onClick={() => setIsExpanded(!isExpanded)}>
-          <div className="font-bold text-sm sm:text-base">{trade.status === 'closed' ? <CurrencyDisplay value={trade.netPnl || 0} /> : '-'}</div>
+          <div className="font-bold text-sm sm:text-base">{trade.status === 'closed' ? <CurrencyDisplay value={displayNetPnl} /> : '-'}</div>
           {trade.status === 'closed' && (
-            <div className="text-xs">{formatPercentage(trade.roi || 0)}</div>
+            <div className="text-xs">{formatPercentage(displayRoi)}</div>
           )}
         </td>
         <td className="px-3 lg:px-5 py-3.5 lg:py-4 whitespace-nowrap cursor-pointer" onClick={() => setIsExpanded(!isExpanded)}>

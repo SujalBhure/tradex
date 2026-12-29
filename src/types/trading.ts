@@ -1,6 +1,10 @@
+export type BrokerType = 'delta' | 'mt5';
+
 export interface Trade {
   id: string;
   tradeGroupId: string;
+  broker?: BrokerType;
+  ticket?: string;
   symbol: string;
   side: 'long' | 'short';
   lots: number;

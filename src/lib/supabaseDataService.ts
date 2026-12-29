@@ -58,6 +58,8 @@ export function mapRowToTrade(row: any): Trade {
   let originalId = row.id;
   let originalGroupId = row.trade_group_id || row.id;
   let setupFromTag: string | undefined = undefined;
+  let brokerFromTag: 'delta' | 'mt5' | undefined = undefined;
+  let ticketFromTag: string | undefined = undefined;
   const cleanTags: string[] = [];
 
   for (const tag of rawTags) {
@@ -68,6 +70,11 @@ export function mapRowToTrade(row: any): Trade {
         originalGroupId = tag.substring('__orig_group:'.length);
       } else if (tag.startsWith('__setup:')) {
         setupFromTag = tag.substring('__setup:'.length);
+      } else if (tag.startsWith('__broker:')) {
+        const b = tag.substring('__broker:'.length);
+        if (b === 'delta' || b === 'mt5') brokerFromTag = b;
+      } else if (tag.startsWith('__mt5_ticket:')) {
+        ticketFromTag = tag.substring('__mt5_ticket:'.length);
       } else {
         cleanTags.push(tag);
       }
@@ -79,6 +86,8 @@ export function mapRowToTrade(row: any): Trade {
   return {
     id: originalId,
     tradeGroupId: originalGroupId,
+    broker: brokerFromTag,
+    ticket: ticketFromTag,
     userId: row.user_id,
     symbol: row.symbol,
     side: row.side,
@@ -113,7 +122,13 @@ export function mapTradeToRow(trade: Trade, userId: string): any {
   const dbGroupId = toValidUuid(rawGroupId);
 
   const tags = (Array.isArray(trade.tags) ? trade.tags : []).filter(
-    (t) => typeof t === 'string' && !t.startsWith('__orig_id:') && !t.startsWith('__orig_group:') && !t.startsWith('__setup:')
+    (t) =>
+      typeof t === 'string' &&
+      !t.startsWith('__orig_id:') &&
+      !t.startsWith('__orig_group:') &&
+      !t.startsWith('__setup:') &&
+      !t.startsWith('__broker:') &&
+      !t.startsWith('__mt5_ticket:')
   );
   if (trade.id !== dbId) {
     tags.push(`__orig_id:${trade.id}`);
@@ -123,6 +138,12 @@ export function mapTradeToRow(trade: Trade, userId: string): any {
   }
   if (trade.setup && trade.setup.trim()) {
     tags.push(`__setup:${trade.setup.trim()}`);
+  }
+  if (trade.broker) {
+    tags.push(`__broker:${trade.broker}`);
+  }
+  if (trade.ticket && trade.ticket.trim()) {
+    tags.push(`__mt5_ticket:${trade.ticket.trim()}`);
   }
 
   return {

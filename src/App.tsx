@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef, Suspense } from 'react';
 import { motion } from 'framer-motion';
 import { Toaster, toast, ToastBar } from 'react-hot-toast';
-import { X, ClipboardList, Brain, UserCheck, BookOpen, FileText, Download, CheckSquare } from 'lucide-react';
+import { X, ClipboardList, BookOpen, FileText, Download, CheckSquare } from 'lucide-react';
 import { Header } from './components/layout/Header';
 import { WelcomeModal } from './components/auth/WelcomeModal';
 import { AuthLayout } from './components/auth/AuthLayout';
@@ -23,6 +23,7 @@ import {
   LOT_SIZES,
   calculateRiskRewardRatio,
   calculatePnL,
+  getTradeNetPnL,
   calculateQuantity,
   calculateMargin,
   calculateFees,
@@ -35,10 +36,12 @@ import { supabaseDataService } from './lib/supabaseDataService';
 import { secureStorage } from './lib/secureStorage';
 import { DEMO_USER_ID, DEMO_CAPITAL, DEMO_TRADES } from './utils/demoData';
 import { exportToExcelWorkbook, parseExcelOrCsvFile } from './utils/excelExportImport';
+import { deduplicateMT5Trades, parseMT5ReportFile } from './utils/mt5ReportImporter';
 import { DeltaExchangeModal } from './components/modals/DeltaExchangeModal';
 import { deltaExchange, DeltaCapitalInfo } from './lib/deltaExchange';
 import { ExchangeRateProvider } from './contexts/ExchangeRateContext';
 import { MarketType, isSymbolInMarket } from './utils/market';
+import { initNativeMobile, registerNativeBackHandler } from './utils/nativeMobile';
 import { Waves } from './components/ui/reactbits';
 import { getSelfJournalEntries, getKnowledgeItems, syncTradingNotesWithCloud, syncKnowledgeWithCloud, syncAIChatMessagesWithCloud } from './utils/aiJournalStorage';
 import { SelfJournalEntry, KnowledgeItem } from './types/aiJournal';
@@ -52,9 +55,6 @@ const TradeHistoryTable = React.lazy(() =>
 );
 const EmptyJournal = React.lazy(() =>
   import('./components/journal/EmptyJournal').then((m) => ({ default: m.EmptyJournal }))
-);
-const AICoachView = React.lazy(() =>
-  import('./components/ai/AICoachView').then((m) => ({ default: m.AICoachView }))
 );
 const TradingNotesView = React.lazy(() =>
   import('./components/notes/TradingNotesView').then((m) => ({ default: m.TradingNotesView }))
@@ -102,7 +102,7 @@ function App() {
     return Number.isFinite(parsed) && parsed > 0 ? parsed : 85.7;
   });
 
-  const [journalSubTab, setJournalSubTab] = useState<'trades' | 'checklist' | 'aiCoach' | 'selfJournal' | 'knowledgeHub'>('trades');
+  const [journalSubTab, setJournalSubTab] = useState<'trades' | 'checklist' | 'selfJournal' | 'knowledgeHub'>('trades');
   const [selfEntries, setSelfEntries] = useState<SelfJournalEntry[]>(() => getSelfJournalEntries());
   const [knowledgeItems, setKnowledgeItems] = useState<KnowledgeItem[]>(() => getKnowledgeItems());
 
@@ -214,9 +214,29 @@ function App() {
     }
   }, [userId, tradingCapital]);
 
-  // Enforce clean TradeX document title for tabs and bookmarks
+  // Enforce clean TradeX document title and configure native Android chrome
   useEffect(() => {
     document.title = 'TradeX';
+    initNativeMobile();
+  }, []);
+
+  const backHandlerRef = useRef<() => boolean>(() => false);
+  useEffect(() => {
+    backHandlerRef.current = () => {
+      if (isDeltaModalOpen) { setIsDeltaModalOpen(false); return true; }
+      if (isManageSetupsModalOpen) { setIsManageSetupsModalOpen(false); return true; }
+      if (modalState.edit) { setModalState((s) => ({ ...s, edit: false })); return true; }
+      if (modalState.close) { setModalState((s) => ({ ...s, close: false })); return true; }
+      if (modalState.delete) { setModalState((s) => ({ ...s, delete: false })); return true; }
+      if (modalState.add) { setModalState((s) => ({ ...s, add: false })); return true; }
+      if (modalState.resetJournal) { setModalState((s) => ({ ...s, resetJournal: false })); return true; }
+      if (activeTab !== 'dashboard') { setActiveTab('dashboard'); return true; }
+      return false;
+    };
+  }, [isDeltaModalOpen, isManageSetupsModalOpen, modalState, activeTab]);
+
+  useEffect(() => {
+    return registerNativeBackHandler(() => backHandlerRef.current());
   }, []);
 
   // Pre-load Delta Exchange products (contract values and specs) for dynamic conversions
@@ -763,22 +783,47 @@ function App() {
     }
 
     const ext = file.name.split('.').pop()?.toLowerCase();
-    if (ext !== 'csv' && ext !== 'xlsx' && ext !== 'xls') {
-      toast.error('Please select an Excel (.xlsx/.xls) or CSV file.');
+    if (ext !== 'csv' && ext !== 'xlsx' && ext !== 'xls' && ext !== 'htm' && ext !== 'html') {
+      toast.error('Please select an MT5 HTML/XLSX/CSV report or Excel/CSV file.');
       return;
     }
 
     try {
-      const parsedTrades = await parseExcelOrCsvFile(file, userId);
-      if (!parsedTrades.length) {
-        toast.error('No valid trade rows found.');
-        return;
+      const mt5Result = await parseMT5ReportFile(file);
+      let importedTrades: Trade[] = [];
+      let skippedDuplicates = 0;
+      let label = file.name;
+
+      if (mt5Result.isMT5) {
+        if (!mt5Result.trades.length) {
+          toast.error('MT5 report detected, but no valid trade rows were found.');
+          return;
+        }
+        const dedup = deduplicateMT5Trades(mt5Result.trades, tradesRef.current);
+        importedTrades = dedup.unique;
+        skippedDuplicates = dedup.skipped;
+        if (!importedTrades.length) {
+          toast.success(`All ${skippedDuplicates} MT5 trade(s) from ${file.name} are already logged.`);
+          return;
+        }
+        label = `${importedTrades.length} MT5 trade(s) (FundingPips mode)`;
+      } else {
+        if (ext === 'htm' || ext === 'html') {
+          toast.error('No MT5 Positions or Deals table found in this HTML file.');
+          return;
+        }
+        importedTrades = await parseExcelOrCsvFile(file, userId);
+        if (!importedTrades.length) {
+          toast.error('No valid trade rows found.');
+          return;
+        }
+        label = `${importedTrades.length} trade(s) from ${file.name}`;
       }
 
       if (userId !== DEMO_USER_ID) {
         if (supabase) {
           try {
-            await supabaseDataService.saveTradesBulk(parsedTrades, userId);
+            await supabaseDataService.saveTradesBulk(importedTrades, userId);
           } catch (err: any) {
             console.error('Supabase bulk save error:', err);
           }
@@ -786,17 +831,18 @@ function App() {
       }
 
       setTrades((prev) => {
-        const updated = [...parsedTrades, ...prev];
+        const updated = [...importedTrades, ...prev];
         tradesRef.current = updated;
         return updated;
       });
       try {
         const currentTrades = localData.getLocalTrades(userId);
-        localData.saveLocalTrades(userId, [...parsedTrades, ...currentTrades]);
+        localData.saveLocalTrades(userId, [...importedTrades, ...currentTrades]);
       } catch (e) {}
 
       setActiveTab('journal');
-      toast.success(`Successfully imported ${parsedTrades.length} trade(s) from ${file.name}!`);
+      const dupNote = skippedDuplicates > 0 ? ` (${skippedDuplicates} duplicate(s) skipped)` : '';
+      toast.success(`Imported ${label}${dupNote}!`);
     } catch (error: any) {
       console.error('Import error:', error);
       toast.error(error?.message || 'Unable to import file.');
@@ -1238,19 +1284,19 @@ function App() {
       };
     }
 
-    const closedTrades = dashboardTrades.filter(trade => trade.status === 'closed' && typeof trade.netPnl === 'number');
-    const winningTrades = closedTrades.filter(trade => (trade.netPnl || 0) > 0);
-    const losingTrades = closedTrades.filter(trade => (trade.netPnl || 0) < 0);
+    const closedTrades = dashboardTrades.filter(trade => trade.status === 'closed' && (typeof trade.netPnl === 'number' || typeof trade.grossPnl === 'number'));
+    const winningTrades = closedTrades.filter(trade => getTradeNetPnL(trade) > 0);
+    const losingTrades = closedTrades.filter(trade => getTradeNetPnL(trade) < 0);
 
-    const totalPnL = closedTrades.reduce((sum, trade) => sum + (trade.netPnl || 0), 0);
-    const totalFees = dashboardTrades.reduce((sum, trade) => sum + trade.fees, 0);
+    const totalPnL = closedTrades.reduce((sum, trade) => sum + getTradeNetPnL(trade), 0);
+    const totalFees = dashboardTrades.reduce((sum, trade) => sum + (trade.fees || 0), 0);
 
     const avgWin = winningTrades.length > 0
-      ? winningTrades.reduce((sum, trade) => sum + (trade.netPnl || 0), 0) / winningTrades.length
+      ? winningTrades.reduce((sum, trade) => sum + getTradeNetPnL(trade), 0) / winningTrades.length
       : 0;
 
     const avgLoss = losingTrades.length > 0
-      ? Math.abs(losingTrades.reduce((sum, trade) => sum + (trade.netPnl || 0), 0) / losingTrades.length)
+      ? Math.abs(losingTrades.reduce((sum, trade) => sum + getTradeNetPnL(trade), 0) / losingTrades.length)
       : 0;
 
     const tradesWithRR = closedTrades.filter(t => t.riskRewardRatio && t.riskRewardRatio > 0);
@@ -1267,13 +1313,14 @@ function App() {
     let maxLosingStreak = 0;
 
     for (const trade of closedTradesByDate) {
-      if ((trade.netPnl || 0) > 0) {
+      const tPnl = getTradeNetPnL(trade);
+      if (tPnl > 0) {
         currentWinStreak++;
         currentLosingStreak = 0;
         if (currentWinStreak > maxWinStreak) {
           maxWinStreak = currentWinStreak;
         }
-      } else if ((trade.netPnl || 0) < 0) {
+      } else if (tPnl < 0) {
         currentLosingStreak++;
         currentWinStreak = 0;
         if (currentLosingStreak > maxLosingStreak) {
@@ -1285,8 +1332,8 @@ function App() {
       }
     }
 
-    const grossProfit = winningTrades.reduce((sum, trade) => sum + (trade.netPnl || 0), 0);
-    const grossLoss = Math.abs(losingTrades.reduce((sum, trade) => sum + (trade.netPnl || 0), 0));
+    const grossProfit = winningTrades.reduce((sum, trade) => sum + getTradeNetPnL(trade), 0);
+    const grossLoss = Math.abs(losingTrades.reduce((sum, trade) => sum + getTradeNetPnL(trade), 0));
     const profitFactor = grossLoss > 0 ? grossProfit / grossLoss : winningTrades.length > 0 ? 99.99 : 0;
 
     const totalRFactor = closedTrades.reduce((sum, trade) => {
@@ -1296,7 +1343,7 @@ function App() {
       } else if (trade.margin && trade.margin > 0) {
         tradeRisk = trade.margin;
       }
-      const r = tradeRisk > 0 ? (trade.netPnl || 0) / tradeRisk : 0;
+      const r = tradeRisk > 0 ? getTradeNetPnL(trade) / tradeRisk : 0;
       return sum + r;
     }, 0);
 
@@ -1307,7 +1354,7 @@ function App() {
         const d = new Date(trade.closedAt);
         if (!isNaN(d.getTime())) {
           const dateKey = trade.closedAt.split('T')[0];
-          dailyPnLMap[dateKey] = (dailyPnLMap[dateKey] || 0) + (trade.netPnl || 0);
+          dailyPnLMap[dateKey] = (dailyPnLMap[dateKey] || 0) + getTradeNetPnL(trade);
         }
       }
     }
@@ -1358,9 +1405,9 @@ function App() {
       if (trade.closedAt) {
         const tradeDate = new Date(trade.closedAt);
         if (tradeDate >= startOfThisWeek) {
-          thisWeekPnL += trade.netPnl || 0;
+          thisWeekPnL += getTradeNetPnL(trade);
         } else if (tradeDate >= startOfLastWeek && tradeDate <= endOfLastWeek) {
-          lastWeekPnL += trade.netPnl || 0;
+          lastWeekPnL += getTradeNetPnL(trade);
         }
       }
     }
@@ -1386,9 +1433,9 @@ function App() {
       if (trade.closedAt) {
         const tradeDate = new Date(trade.closedAt);
         if (tradeDate >= startOfThisMonth) {
-          thisMonthPnL += trade.netPnl || 0;
+          thisMonthPnL += getTradeNetPnL(trade);
         } else if (tradeDate >= startOfLastMonth && tradeDate <= endOfLastMonth) {
-          lastMonthPnL += trade.netPnl || 0;
+          lastMonthPnL += getTradeNetPnL(trade);
         }
       }
     }
@@ -1491,7 +1538,6 @@ function App() {
         const journalTabs = [
           { id: 'trades', label: 'Trade Logs', icon: ClipboardList, badge: trades.length > 0 ? String(trades.length) : undefined },
           { id: 'checklist', label: 'Daily Checklist', icon: CheckSquare, badge: 'Daily' },
-          { id: 'aiCoach', label: 'AI Coach & Leaks', icon: Brain, badge: 'AI' },
           { id: 'selfJournal', label: 'Trading Notes', icon: FileText },
           { id: 'knowledgeHub', label: 'Knowledge Hub', icon: BookOpen },
         ];
@@ -1591,18 +1637,6 @@ function App() {
               <DailyChecklistView userId={userId} />
             )}
 
-            {journalSubTab === 'aiCoach' && (
-              <Suspense fallback={<ChartSkeleton />}>
-                <AICoachView
-                  trades={trades}
-                  selfEntries={selfEntries}
-                  knowledge={knowledgeItems}
-                  metrics={metrics}
-                  userId={userId}
-                />
-              </Suspense>
-            )}
-
             {journalSubTab === 'selfJournal' && (
               <Suspense fallback={<ChartSkeleton />}>
                 <TradingNotesView onNotesUpdated={refreshSelfEntries} />
@@ -1700,6 +1734,7 @@ function App() {
           onCapitalUpdate={handleCapitalUpdate}
         />
 
+        <ErrorBoundary fallbackTitle="Modal Error">
         <Suspense fallback={null}>
           <AddTradeModal
             isOpen={modalState.add}
@@ -1749,6 +1784,7 @@ function App() {
             />
           </Suspense>
         )}
+        </ErrorBoundary>
 
         <Toaster
           position="bottom-right"

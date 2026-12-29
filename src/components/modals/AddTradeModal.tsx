@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { motion } from 'framer-motion';
-import { X, TrendingUp, Calendar, Clock, Shield, Target as TargetIcon, Info, UploadCloud, Trash2 } from 'lucide-react';
+import { X, TrendingUp, Calendar, Clock, Shield, Target as TargetIcon, UploadCloud, Trash2 } from 'lucide-react';
 import { useForm, Controller } from 'react-hook-form';
 import toast from 'react-hot-toast';
 import { LoadingSpinner } from '../ui/LoadingSpinner';
@@ -8,17 +8,19 @@ import { FormInput } from '../ui/FormInput';
 import { CustomSelect } from '../ui/CustomSelect';
 import { CryptoSelect } from '../ui/CryptoSelect';
 import { ToggleSwitch } from '../ui/ToggleSwitch';
-import { Trade, TradingSetup } from '../../types/trading';
+import { LeverageSlider } from '../ui/LeverageSlider';
+import { BrokerType, Trade, TradingSetup } from '../../types/trading';
 import { CurrencyDisplay } from '../ui/CurrencyDisplay';
-import { MarketType, getSymbolsForMarket } from '../../utils/market';
+import { MarketType, getSymbolsForBroker } from '../../utils/market';
 import { compressScreenshot } from '../../utils/imageUtils';
 import {
-  LOT_SIZES,
   getLotSize,
   calculatePnL,
-  formatCurrency,
-  calculateFees,
   calculateMargin,
+  calculateBrokerFees,
+  getFundingPipsDefaultLeverage,
+  getFundingPipsFeeDescription,
+  getFundingPipsUnitLabel,
   TOTAL_FEE_RATE,
   GST_RATE,
 } from '../../utils/tradingCalculations';
@@ -48,7 +50,6 @@ type TradeFormData = {
   exitPrice?: string;
 };
 
-const LEVERAGE_OPTIONS = [25, 50, 100, 200].map(l => ({ value: l, label: `${l}x` }));
 const SIDE_OPTIONS = [
   { value: 'long', label: 'Long' },
   { value: 'short', label: 'Short' },
@@ -59,26 +60,30 @@ export const AddTradeModal: React.FC<AddTradeModalProps> = ({
   isOpen,
   onClose,
   onAddTrade,
-  market,
   setups,
-  onAddNewSetup,
 }) => {
   const [loading, setLoading] = useState(false);
+  const [broker, setBroker] = useState<BrokerType>('delta');
+  const [swapFree, setSwapFree] = useState(false);
   const [notes, setNotes] = useState('');
   const [selectedSetup, setSelectedSetup] = useState('');
   const [screenshotFile, setScreenshotFile] = useState<File | null>(null);
   const [includeFees, setIncludeFees] = useState(true);
   const [feePercent, setFeePercent] = useState(DEFAULT_FEE_PERCENT.toString());
+  const [manualFeeOverride, setManualFeeOverride] = useState<string>('');
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [positionDetails, setPositionDetails] = useState({
     potentialProfit: 0,
     potentialLoss: 0,
     margin: 0,
     fees: 0,
+    autoFees: 0,
+    exitGrossPnl: null as number | null,
   });
 
   const lastEditedField = useRef<'lots' | 'quantity' | null>(null);
-  const symbolOptions = useMemo(() => [...getSymbolsForMarket(market), 'OTHER'], [market]);
+  const symbolOptions = useMemo(() => [...getSymbolsForBroker(broker), 'OTHER'], [broker]);
+  const isMT5 = broker === 'mt5';
 
   const {
     handleSubmit,
@@ -89,7 +94,7 @@ export const AddTradeModal: React.FC<AddTradeModalProps> = ({
     formState: { errors, isValid, isSubmitting },
   } = useForm<TradeFormData>({
     mode: 'onChange',
-    shouldUnregister: true,
+    shouldUnregister: false,
     defaultValues: {
       date: new Date().toISOString().split('T')[0],
       time: new Date().toTimeString().slice(0, 5),
@@ -107,176 +112,230 @@ export const AddTradeModal: React.FC<AddTradeModalProps> = ({
     },
   });
 
-  const { lots, quantity, entryPrice, leverage, symbol, side, stopLoss, target, marginUsed, otherSymbolName } = watch();
+  const { lots, quantity, entryPrice, leverage, symbol, side, stopLoss, target, exitPrice, marginUsed, otherSymbolName } = watch();
   const isOtherSymbol = symbol === 'OTHER';
+  const fallbackSym = isMT5 ? 'XAUUSD' : 'BTC';
+  const activeSymbol = (isOtherSymbol ? (otherSymbolName || '') : (symbol || '')) || fallbackSym;
+  const recommendedLev = isMT5 ? getFundingPipsDefaultLeverage(activeSymbol, swapFree) : undefined;
 
   useEffect(() => {
-    if (!symbolOptions.includes(symbol)) {
-      setValue('symbol', symbolOptions[0] || 'BTC', { shouldValidate: true });
+    if (!isOpen) return;
+    if (symbol && !symbolOptions.includes(symbol)) {
+      const nextSym = symbolOptions[0] || fallbackSym;
+      setValue('symbol', nextSym, { shouldValidate: true });
+      if (isMT5) {
+        setValue('leverage', getFundingPipsDefaultLeverage(nextSym, swapFree));
+      }
     }
-  }, [symbol, symbolOptions, setValue]);
+  }, [isOpen, symbol, symbolOptions, setValue, isMT5, swapFree, fallbackSym]);
 
-  const calculateFeeFromPercent = useCallback((qty: number, price: number) => {
-    if (!includeFees) return 0;
-    const parsedFeePercent = Number.parseFloat(feePercent);
-    const safeFeePercent = Number.isFinite(parsedFeePercent) ? Math.max(parsedFeePercent, 0) : 0;
-    return qty * price * (safeFeePercent / 100);
-  }, [includeFees, feePercent]);
+  const handleBrokerSwitch = (nextBroker: BrokerType) => {
+    setBroker(nextBroker);
+    setManualFeeOverride('');
+    const nextSymbols = getSymbolsForBroker(nextBroker);
+    const nextSym = nextSymbols[0] || (nextBroker === 'mt5' ? 'XAUUSD' : 'BTC');
+    setValue('symbol', nextSym, { shouldValidate: true });
+    setValue('leverage', nextBroker === 'mt5' ? getFundingPipsDefaultLeverage(nextSym, swapFree) : 25);
+    lastEditedField.current = 'lots';
+  };
+
+  const calculateAutoFee = useCallback(
+    (lotsVal: number, qty: number, price: number, sym: string) => {
+      if (!includeFees) return 0;
+      if (broker === 'mt5') {
+        return calculateBrokerFees(lotsVal, qty, price, sym, 'mt5', { swapFree });
+      }
+      const parsedFeePercent = Number.parseFloat(feePercent);
+      const safeFeePercent = Number.isFinite(parsedFeePercent) ? Math.max(parsedFeePercent, 0) : 0;
+      return qty * price * (safeFeePercent / 100);
+    },
+    [includeFees, feePercent, broker, swapFree]
+  );
+
+  const resolveFee = useCallback(
+    (lotsVal: number, qty: number, price: number, sym: string) => {
+      if (!includeFees) return 0;
+      if (manualFeeOverride.trim() !== '') {
+        const parsed = Number.parseFloat(manualFeeOverride);
+        if (Number.isFinite(parsed)) return parsed;
+      }
+      return calculateAutoFee(lotsVal, qty, price, sym);
+    },
+    [includeFees, manualFeeOverride, calculateAutoFee]
+  );
 
   useEffect(() => {
+    if (!isOpen) return;
     const lotsNum = parseFloat(lots || '0');
     const quantityNum = parseFloat(quantity || '0');
     const marginUsedNum = parseFloat(marginUsed || '0');
-    const entryPriceNum = parseFloat(entryPrice || '0');
-    const leverageNum = parseInt(leverage?.toString() || '1', 10);
-    const lotSize = getLotSize(symbol || 'BTC');
+    const leverageNum = Math.min(200, Math.max(1, parseInt(leverage?.toString() || '1', 10) || 1));
+    const lotSize = getLotSize(symbol || 'BTC', broker);
 
     const source = lastEditedField.current;
 
-    if (!isOtherSymbol && entryPriceNum > 0 && leverageNum > 0 && lotSize > 0) {
-      if (source === 'lots') {
+    if (!isOtherSymbol && lotSize > 0) {
+      if (source === 'lots' && lotsNum > 0) {
         const newQuantity = lotsNum * lotSize;
-        setValue('quantity', isNaN(newQuantity) ? '' : newQuantity.toString(), { shouldValidate: true });
-      } else if (source === 'quantity') {
-        const newLots = quantityNum / lotSize;
-        setValue('lots', isNaN(newLots) ? '' : newLots.toString(), { shouldValidate: true });
-      } else {
-        const currentLots = parseFloat(watch('lots') || '0');
-        if (currentLots > 0) {
-            const newQuantity = currentLots * lotSize;
-            setValue('quantity', newQuantity.toString(), { shouldValidate: true });
+        if (Math.abs(newQuantity - quantityNum) > 1e-9) {
+          setValue('quantity', Number(newQuantity.toFixed(6)).toString(), { shouldValidate: true });
         }
+      } else if (source === 'quantity' && quantityNum > 0) {
+        const newLots = quantityNum / lotSize;
+        if (Math.abs(newLots - lotsNum) > 1e-9) {
+          setValue('lots', Number(newLots.toFixed(6)).toString(), { shouldValidate: true });
+        }
+      } else if (lotsNum > 0 && quantityNum === 0) {
+        setValue('quantity', Number((lotsNum * lotSize).toFixed(6)).toString(), { shouldValidate: true });
       }
     }
-    
+
+    const finalLots = parseFloat(watch('lots') || '0');
     const finalQuantity = parseFloat(watch('quantity') || '0');
     const finalEntryPrice = parseFloat(watch('entryPrice') || '0');
-    const finalLeverage = parseInt(watch('leverage')?.toString() || '1', 10);
     const stopLossNum = stopLoss ? parseFloat(stopLoss) : 0;
     const targetNum = target ? parseFloat(target) : 0;
-    const effectiveQuantity = isOtherSymbol && marginUsedNum > 0 && finalEntryPrice > 0 && finalLeverage > 0
-      ? (marginUsedNum * finalLeverage) / finalEntryPrice
+    const exitPriceNum = exitPrice ? parseFloat(exitPrice) : 0;
+    const effectiveQuantity = isOtherSymbol && marginUsedNum > 0 && finalEntryPrice > 0 && leverageNum > 0
+      ? (marginUsedNum * leverageNum) / finalEntryPrice
       : finalQuantity;
-    const effectiveMargin = isOtherSymbol ? marginUsedNum : (effectiveQuantity * finalEntryPrice) / finalLeverage;
+    const effectiveMargin = isOtherSymbol
+      ? marginUsedNum
+      : calculateMargin(effectiveQuantity, finalEntryPrice, leverageNum, activeSymbol, broker);
 
     if (effectiveQuantity > 0 && finalEntryPrice > 0 && effectiveMargin > 0) {
-        const tempTrade = {
-            side: side,
-            quantity: effectiveQuantity,
-            entryPrice: finalEntryPrice,
-            margin: effectiveMargin,
-        };
-        const profitCalc = targetNum > 0 ? calculatePnL(tempTrade as any, targetNum) : { grossPnl: 0 };
-        const lossCalc = stopLossNum > 0 ? calculatePnL(tempTrade as any, stopLossNum) : { grossPnl: 0 };
-        
-        setPositionDetails({
-            potentialProfit: profitCalc.grossPnl,
-            potentialLoss: lossCalc.grossPnl,
-            margin: effectiveMargin,
-          fees: calculateFeeFromPercent(effectiveQuantity, finalEntryPrice),
-        });
+      const tempTrade = {
+        broker,
+        symbol: activeSymbol,
+        side,
+        quantity: effectiveQuantity,
+        entryPrice: finalEntryPrice,
+        margin: effectiveMargin,
+        fees: 0,
+      };
+      const profitCalc = targetNum > 0 ? calculatePnL(tempTrade as any, targetNum) : { grossPnl: 0 };
+      const lossCalc = stopLossNum > 0 ? calculatePnL(tempTrade as any, stopLossNum) : { grossPnl: 0 };
+      const exitCalc = exitPriceNum > 0 ? calculatePnL(tempTrade as any, exitPriceNum) : null;
+      const autoFees = calculateAutoFee(finalLots, effectiveQuantity, finalEntryPrice, activeSymbol);
+      const fees = resolveFee(finalLots, effectiveQuantity, finalEntryPrice, activeSymbol);
+
+      setPositionDetails({
+        potentialProfit: profitCalc.grossPnl,
+        potentialLoss: lossCalc.grossPnl,
+        margin: effectiveMargin,
+        fees,
+        autoFees,
+        exitGrossPnl: exitCalc ? exitCalc.grossPnl : null,
+      });
     } else {
-        setPositionDetails({ potentialProfit: 0, potentialLoss: 0, margin: 0, fees: 0 });
+      setPositionDetails({ potentialProfit: 0, potentialLoss: 0, margin: 0, fees: 0, autoFees: 0, exitGrossPnl: null });
     }
-      }, [lots, quantity, entryPrice, leverage, symbol, side, stopLoss, target, marginUsed, setValue, watch, calculateFeeFromPercent, isOtherSymbol]);
-const onSubmit = async (data: TradeFormData) => {
-  setLoading(true);
+  }, [isOpen, lots, quantity, entryPrice, leverage, symbol, activeSymbol, side, stopLoss, target, exitPrice, marginUsed, setValue, watch, calculateAutoFee, resolveFee, isOtherSymbol, broker]);
 
-  try {
-    let screenshotUrl: string | undefined = undefined;
+  const onSubmit = async (data: TradeFormData) => {
+    setLoading(true);
 
-    // Convert and compress screenshot if present
-    if (screenshotFile) {
-      try {
-        screenshotUrl = await compressScreenshot(screenshotFile);
-      } catch (uploadError) {
-        console.error('Screenshot processing error:', uploadError);
-        toast.error('Failed to process screenshot');
+    try {
+      let screenshotUrl: string | undefined = undefined;
+      if (screenshotFile) {
+        try {
+          screenshotUrl = await compressScreenshot(screenshotFile);
+        } catch (uploadError) {
+          console.error('Screenshot processing error:', uploadError);
+          toast.error('Failed to process screenshot');
+        }
       }
-    }
 
-    const openedAt = new Date(`${data.date}T${data.time}:00`).toISOString();
-    const lotsNum = parseFloat(data.lots);
-    const quantityNum = parseFloat(data.quantity);
-    const marginUsedNum = parseFloat(data.marginUsed || '0');
-    const entryPriceNum = parseFloat(data.entryPrice);
-    const stopLossNum = data.stopLoss ? parseFloat(data.stopLoss) : undefined;
-    const targetNum = data.target ? parseFloat(data.target) : undefined;
-    const exitPriceNum = data.exitPrice ? parseFloat(data.exitPrice) : undefined;
-    const isOtherTrade = data.symbol === 'OTHER';
-    const customSymbol = (data.otherSymbolName || '').trim().toUpperCase();
-    const resolvedSymbol = isOtherTrade ? customSymbol : data.symbol;
+      const openedAt = new Date(`${data.date}T${data.time}:00`).toISOString();
+      const lotsNum = parseFloat(data.lots);
+      const quantityNum = parseFloat(data.quantity);
+      const marginUsedNum = parseFloat(data.marginUsed || '0');
+      const entryPriceNum = parseFloat(data.entryPrice);
+      const stopLossNum = data.stopLoss ? parseFloat(data.stopLoss) : undefined;
+      const targetNum = data.target ? parseFloat(data.target) : undefined;
+      const exitPriceNum = data.exitPrice ? parseFloat(data.exitPrice) : undefined;
+      const isOtherTrade = data.symbol === 'OTHER';
+      const customSymbol = (data.otherSymbolName || '').trim().toUpperCase();
+      const resolvedSymbol = isOtherTrade ? customSymbol : data.symbol;
 
-    if (isOtherTrade && !resolvedSymbol) {
-      toast.error('Enter a custom asset name for OTHER.');
+      if (isOtherTrade && !resolvedSymbol) {
+        toast.error('Enter a custom asset name for OTHER.');
+        setLoading(false);
+        return;
+      }
+
+      if (isOtherTrade && marginUsedNum <= 0) {
+        toast.error('Enter a valid margin used for OTHER.');
+        setLoading(false);
+        return;
+      }
+
+      const safeLev = Math.min(200, Math.max(1, Number(data.leverage) || 1));
+      const margin = isOtherTrade
+        ? marginUsedNum
+        : calculateMargin(quantityNum, entryPriceNum, safeLev, resolvedSymbol, broker);
+      const quantityFromMargin = entryPriceNum > 0 && safeLev > 0 ? (margin * safeLev) / entryPriceNum : 0;
+      const resolvedQuantity = isOtherTrade ? quantityFromMargin : quantityNum;
+      const resolvedLots = isOtherTrade ? 0 : lotsNum;
+      const fees = resolveFee(resolvedLots, resolvedQuantity, entryPriceNum, resolvedSymbol);
+
+      const tradeData: Omit<Trade, 'id' | 'tradeGroupId' | 'riskRewardRatio'> = {
+        broker,
+        symbol: resolvedSymbol,
+        side: data.side,
+        lots: resolvedLots,
+        quantity: resolvedQuantity,
+        capitalUsed: margin,
+        entryPrice: entryPriceNum,
+        stopLoss: stopLossNum,
+        target: targetNum,
+        exitPrice: exitPriceNum,
+        leverage: safeLev,
+        margin,
+        fees,
+        status: exitPriceNum ? 'closed' : 'open',
+        openedAt,
+        closedAt: exitPriceNum ? new Date().toISOString() : undefined,
+        notes: notes || undefined,
+        screenshotUrl,
+        setup: selectedSetup.trim() || undefined,
+      };
+
+      if (tradeData.status === 'closed' && tradeData.exitPrice) {
+        const pnl = calculatePnL(tradeData as any, tradeData.exitPrice);
+        tradeData.grossPnl = pnl.grossPnl;
+        tradeData.netPnl = pnl.netPnl;
+        tradeData.roi = pnl.roi;
+      }
+
+      await onAddTrade(tradeData);
+
+      reset();
+      setNotes('');
+      setSelectedSetup('');
+      setScreenshotFile(null);
+      setIncludeFees(true);
+      setSwapFree(false);
+      setManualFeeOverride('');
+      setFeePercent(DEFAULT_FEE_PERCENT.toString());
+      onClose();
+      toast.success('Trade added successfully!');
+    } catch (error) {
+      toast.error('Failed to add trade. Please check your inputs.');
+      console.error(error);
+    } finally {
       setLoading(false);
-      return;
     }
-
-    if (isOtherTrade && marginUsedNum <= 0) {
-      toast.error('Enter a valid margin used for OTHER.');
-      setLoading(false);
-      return;
-    }
-
-    const margin = isOtherTrade ? marginUsedNum : calculateMargin(quantityNum, entryPriceNum, data.leverage);
-    const quantityFromMargin = entryPriceNum > 0 && data.leverage > 0 ? (margin * data.leverage) / entryPriceNum : 0;
-    const resolvedQuantity = isOtherTrade ? quantityFromMargin : quantityNum;
-    const resolvedLots = isOtherTrade ? 0 : lotsNum;
-    const fees = calculateFeeFromPercent(resolvedQuantity, entryPriceNum);
-
-    const tradeData: Omit<Trade, 'id' | 'tradeGroupId' | 'riskRewardRatio'> = {
-      symbol: resolvedSymbol,
-      side: data.side,
-      lots: resolvedLots,
-      quantity: resolvedQuantity,
-      capitalUsed: margin,
-      entryPrice: entryPriceNum,
-      stopLoss: stopLossNum,
-      target: targetNum,
-      exitPrice: exitPriceNum,
-      leverage: data.leverage,
-      margin: margin,
-      fees: fees,
-      status: exitPriceNum ? 'closed' : 'open',
-      openedAt,
-      closedAt: exitPriceNum ? new Date().toISOString() : undefined,
-      notes: notes || undefined,
-      screenshotUrl,
-      setup: selectedSetup.trim() || undefined,
-    };
-
-    if (tradeData.status === 'closed' && tradeData.exitPrice) {
-      const pnl = calculatePnL(tradeData as any, tradeData.exitPrice);
-      tradeData.grossPnl = pnl.grossPnl;
-      tradeData.netPnl = pnl.netPnl;
-      tradeData.roi = pnl.roi;
-    }
-
-    await onAddTrade(tradeData);
-    
-    reset();
-    setNotes('');
-    setSelectedSetup('');
-    setScreenshotFile(null);
-    setIncludeFees(true);
-    setFeePercent(DEFAULT_FEE_PERCENT.toString());
-    onClose();
-    toast.success('Trade added successfully!');
-  } catch (error) {
-    toast.error('Failed to add trade. Please check your inputs.');
-    console.error(error);
-  } finally {
-    setLoading(false);
-  }
-};
-
+  };
 
   const handleFocus = useCallback((fieldName: 'lots' | 'quantity') => {
     lastEditedField.current = fieldName;
   }, []);
 
   if (!isOpen) return null;
+
+  const isManualFee = manualFeeOverride.trim() !== '';
+  const exitNetPnl = positionDetails.exitGrossPnl !== null ? positionDetails.exitGrossPnl - positionDetails.fees : null;
 
   return (
     <div className="fixed inset-0 modal-backdrop flex items-center justify-center p-4">
@@ -303,6 +362,35 @@ const onSubmit = async (data: TradeFormData) => {
           <div className="flex-grow overflow-y-auto p-6">
             <div className="grid grid-cols-1 md:grid-cols-5 gap-x-8">
               <div className="md:col-span-3 space-y-4">
+                {/* Broker Switch */}
+                <div className="flex flex-wrap items-center justify-between gap-2 p-2 rounded-lg bg-background border border-border">
+                  <div className="flex items-center gap-1 p-0.5 rounded-md bg-black/40 border border-white/10">
+                    <button
+                      type="button"
+                      onClick={() => handleBrokerSwitch('delta')}
+                      className={`px-3 py-1 rounded text-xs font-semibold transition-all ${
+                        !isMT5 ? 'bg-primary text-black' : 'text-text-secondary hover:text-white'
+                      }`}
+                    >
+                      Delta Exchange
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleBrokerSwitch('mt5')}
+                      className={`px-3 py-1 rounded text-xs font-semibold transition-all ${
+                        isMT5 ? 'bg-primary text-black' : 'text-text-secondary hover:text-white'
+                      }`}
+                    >
+                      MT5 (FundingPips)
+                    </button>
+                  </div>
+                  {isMT5 && (
+                    <span className="text-[11px] text-text-muted pr-1">
+                      1 lot = {getLotSize(activeSymbol, 'mt5').toLocaleString()} {getFundingPipsUnitLabel(activeSymbol).split(' ')[0]}
+                    </span>
+                  )}
+                </div>
+
                 <div className="grid grid-cols-2 gap-4">
                   <FormInput name="date" label="Date" type="date" icon={Calendar} control={control} errors={errors} rules={{ required: 'Date is required' }} />
                   <FormInput name="time" label="Time" type="time" icon={Clock} control={control} errors={errors} rules={{ required: 'Time is required' }} />
@@ -317,7 +405,12 @@ const onSubmit = async (data: TradeFormData) => {
                         label="Symbol"
                         options={symbolOptions}
                         value={field.value}
-                        onChange={field.onChange}
+                        onChange={(sym) => {
+                          field.onChange(sym);
+                          if (isMT5 && sym !== 'OTHER') {
+                            setValue('leverage', getFundingPipsDefaultLeverage(sym, swapFree));
+                          }
+                        }}
                       />
                     )}
                   />
@@ -346,7 +439,7 @@ const onSubmit = async (data: TradeFormData) => {
                     rules={{ required: 'Custom asset name is required' }}
                   />
                 )}
-                
+
                 <FormInput name="entryPrice" label="Entry Price" placeholder="0.00" control={control} errors={errors} rules={{ required: 'Entry Price is required', min: { value: 0.00000001, message: 'Must be positive' } }} />
 
                 {isOtherSymbol ? (
@@ -360,47 +453,101 @@ const onSubmit = async (data: TradeFormData) => {
                   />
                 ) : (
                   <div className="grid grid-cols-2 gap-4">
-                    <FormInput name="lots" label="Lot Size" placeholder="0.0" control={control} errors={errors} onFocus={() => handleFocus('lots')} rules={{ required: 'This field is required', min: { value: 0.00000001, message: 'Must be positive' } }} />
+                    <FormInput name="lots" label="Lot Size" placeholder={isMT5 ? '0.01' : '0.0'} control={control} errors={errors} onFocus={() => handleFocus('lots')} rules={{ required: 'This field is required', min: { value: 0.00000001, message: 'Must be positive' } }} />
                     <FormInput name="quantity" label="Quantity" placeholder="0.0" control={control} errors={errors} onFocus={() => handleFocus('quantity')} rules={{ required: 'This field is required', min: { value: 0.00000001, message: 'Must be positive' } }} />
                   </div>
                 )}
 
                 <Controller
-                    name="leverage"
-                    control={control}
-                    render={({ field }) => (
-                        <CustomSelect
-                        label="Leverage"
-                        name="leverage"
-                        options={LEVERAGE_OPTIONS}
-                        value={field.value}
-                        onChange={field.onChange}
-                        />
-                    )}
+                  name="leverage"
+                  control={control}
+                  render={({ field }) => (
+                    <LeverageSlider
+                      label="Leverage (1x – 200x)"
+                      value={field.value}
+                      onChange={field.onChange}
+                      recommended={recommendedLev}
+                      recommendedLabel={recommendedLev ? `FP ${recommendedLev}x` : undefined}
+                    />
+                  )}
                 />
 
-                <div className="bg-background p-3 rounded-lg border border-border space-y-3">
+                <div className="bg-background p-3.5 rounded-lg border border-border space-y-3">
                   <ToggleSwitch
-                    label="Include Fees"
+                    label={isMT5 ? 'Include FundingPips Fees (RT)' : 'Include Fees'}
                     enabled={includeFees}
                     setEnabled={setIncludeFees}
                   />
                   {includeFees && (
-                    <div>
-                      <label className="block text-sm font-medium text-text-secondary mb-2">Fee % Deducted</label>
-                      <input
-                        type="number"
-                        min="0"
-                        step="0.001"
-                        value={feePercent}
-                        onChange={(e) => setFeePercent(e.target.value)}
-                        placeholder="0.118"
-                        className="w-full py-2.5 px-4 bg-[#1C1C2E] border border-border rounded-lg focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary text-text-primary transition-all duration-200"
-                      />
+                    <div className="space-y-3">
+                      {isMT5 ? (
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-text-secondary">
+                          <span>Rule: <strong className="text-text-primary">{getFundingPipsFeeDescription(activeSymbol, swapFree)}</strong></span>
+                          <label className="inline-flex items-center gap-1.5 cursor-pointer text-text-primary">
+                            <input
+                              type="checkbox"
+                              checked={swapFree}
+                              onChange={(e) => {
+                                const checked = e.target.checked;
+                                setSwapFree(checked);
+                                setValue('leverage', getFundingPipsDefaultLeverage(activeSymbol, checked));
+                              }}
+                              className="accent-[#00FF88]"
+                            />
+                            Swap-Free / Swing
+                          </label>
+                        </div>
+                      ) : (
+                        <div>
+                          <label className="block text-xs font-medium text-text-secondary mb-1.5">Fee % Rate</label>
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.001"
+                            value={feePercent}
+                            onChange={(e) => setFeePercent(e.target.value)}
+                            placeholder="0.118"
+                            className="w-full py-2 px-3 bg-[#1C1C2E] border border-border rounded-lg focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary text-sm text-text-primary tabular-nums"
+                          />
+                        </div>
+                      )}
+
+                      <div>
+                        <div className="flex items-center justify-between mb-1.5">
+                          <label className="block text-xs font-medium text-text-secondary">
+                            Fees Deducted ($)
+                          </label>
+                          {isManualFee && (
+                            <button
+                              type="button"
+                              onClick={() => setManualFeeOverride('')}
+                              className="text-[11px] font-medium text-primary hover:underline"
+                            >
+                              Auto (${positionDetails.autoFees.toFixed(2)})
+                            </button>
+                          )}
+                        </div>
+                        <div className="relative">
+                          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-amber-400 text-sm font-semibold">$</span>
+                          <input
+                            type="number"
+                            step="0.01"
+                            value={isManualFee ? manualFeeOverride : (positionDetails.autoFees > 0 ? positionDetails.autoFees.toFixed(2) : '0.00')}
+                            onChange={(e) => setManualFeeOverride(e.target.value)}
+                            placeholder="0.00"
+                            className="w-full py-2 pl-7 pr-3 bg-[#1C1C2E] border border-amber-500/30 rounded-lg focus:outline-none focus:border-amber-400 text-sm font-semibold text-amber-300 tabular-nums"
+                          />
+                        </div>
+                        <p className="text-[10px] text-text-muted mt-1">
+                          {isManualFee
+                            ? 'Manual fee override active — matches your exact broker commission + swap.'
+                            : 'Auto-calculated from broker rule. Type to match exact commission + swap (negative = swap credit).'}
+                        </p>
+                      </div>
                     </div>
                   )}
                 </div>
-                
+
                 <div className="grid grid-cols-2 gap-4">
                   <FormInput name="stopLoss" label="Stop Loss" placeholder="Optional" icon={Shield} control={control} errors={errors} />
                   <FormInput name="target" label="Target" placeholder="Optional" icon={TargetIcon} control={control} errors={errors} />
@@ -413,16 +560,38 @@ const onSubmit = async (data: TradeFormData) => {
                   <h3 className="text-base font-semibold text-text-primary mb-3">Position Details</h3>
                   <div className="space-y-2 text-sm">
                     <div className="flex justify-between items-center">
-                      <span className="text-text-secondary">Total Margin (Inc. Fees)</span>
-                      <CurrencyDisplay value={positionDetails.margin + positionDetails.fees} className="text-text-primary font-bold text-lg justify-end" inrContainerClassName="flex-col items-end"/>
+                      <span className="text-text-secondary">Broker</span>
+                      <span className="text-primary text-xs font-semibold">{isMT5 ? 'MT5 · FundingPips' : 'Delta Exchange'}</span>
                     </div>
                     <div className="flex justify-between items-center">
+                      <span className="text-text-secondary">Fees Deducted</span>
+                      <CurrencyDisplay value={positionDetails.fees} className="text-amber-400 font-semibold justify-end" inrContainerClassName="flex-col items-end" />
+                    </div>
+                    <div className="flex justify-between items-center">
+                      <span className="text-text-secondary">Total Margin (Inc. Fees)</span>
+                      <CurrencyDisplay value={positionDetails.margin + positionDetails.fees} className="text-text-primary font-bold text-lg justify-end" inrContainerClassName="flex-col items-end" />
+                    </div>
+                    {positionDetails.exitGrossPnl !== null && exitNetPnl !== null && (
+                      <>
+                        <hr className="border-border/50" />
+                        <div className="flex justify-between items-center">
+                          <span className="text-text-secondary">Gross P&amp;L</span>
+                          <CurrencyDisplay value={positionDetails.exitGrossPnl} className={`${positionDetails.exitGrossPnl >= 0 ? 'text-success' : 'text-danger'} font-medium justify-end`} inrContainerClassName="flex-col items-end" />
+                        </div>
+                        <div className="flex justify-between items-center">
+                          <span className="text-text-secondary font-medium">Net P&amp;L (After Fees)</span>
+                          <CurrencyDisplay value={exitNetPnl} className={`${exitNetPnl >= 0 ? 'text-success' : 'text-danger'} font-bold justify-end`} inrContainerClassName="flex-col items-end" />
+                        </div>
+                      </>
+                    )}
+                    <hr className="border-border/50" />
+                    <div className="flex justify-between items-center">
                       <span className="text-text-secondary">Potential Profit</span>
-                      <CurrencyDisplay value={positionDetails.potentialProfit} className="text-success font-medium justify-end" inrContainerClassName="flex-col items-end"/>
+                      <CurrencyDisplay value={positionDetails.potentialProfit} className="text-success font-medium justify-end" inrContainerClassName="flex-col items-end" />
                     </div>
                     <div className="flex justify-between items-center">
                       <span className="text-text-secondary">Potential Loss</span>
-                      <CurrencyDisplay value={Math.abs(positionDetails.potentialLoss)} className="text-danger font-medium justify-end" inrContainerClassName="flex-col items-end"/>
+                      <CurrencyDisplay value={Math.abs(positionDetails.potentialLoss)} className="text-danger font-medium justify-end" inrContainerClassName="flex-col items-end" />
                     </div>
                   </div>
                 </div>
@@ -494,7 +663,7 @@ const onSubmit = async (data: TradeFormData) => {
               </div>
             </div>
           </div>
-          
+
           <div className="p-6 border-t border-border flex justify-end space-x-3 flex-shrink-0">
             <button type="button" onClick={onClose} className="secondary-button px-5 py-2.5">Cancel</button>
             <button type="submit" disabled={!isValid || isSubmitting} className="primary-button px-5 py-2.5 flex items-center gap-2">

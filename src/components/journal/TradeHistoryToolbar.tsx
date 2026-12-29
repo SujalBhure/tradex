@@ -173,7 +173,7 @@ export const TradeHistoryToolbar: React.FC<TradeHistoryToolbarProps> = ({
       <input
         ref={fileInputRef}
         type="file"
-        accept=".csv,text/csv"
+        accept=".csv,.xlsx,.xls,.htm,.html,text/csv,text/html"
         className="hidden"
         onChange={handleImportFileChange}
       />
@@ -273,6 +273,7 @@ export const TradeHistoryToolbar: React.FC<TradeHistoryToolbarProps> = ({
             className="bg-background-light hover:bg-white/10 text-text-secondary font-semibold py-2 px-3 sm:px-4 rounded-xl transition-all duration-200 flex items-center justify-center space-x-1.5 disabled:opacity-60"
             whileHover={{ scale: 1.03 }}
             whileTap={{ scale: 0.97 }}
+            title="Import CSV, Excel, or MetaTrader 5 HTML/XLSX report"
           >
             <Upload className="w-4 h-4" />
             <span className="text-xs sm:text-sm">{isImporting ? 'Importing...' : 'Import'}</span>

@@ -43,7 +43,7 @@ export const EmptyJournal: React.FC<EmptyJournalProps> = ({ onAddTradeClick, onI
         <input
           ref={fileInputRef}
           type="file"
-          accept=".csv,text/csv"
+          accept=".csv,.xlsx,.xls,.htm,.html,text/csv,text/html"
           className="hidden"
           onChange={handleImportFileChange}
         />
@@ -83,7 +83,7 @@ export const EmptyJournal: React.FC<EmptyJournalProps> = ({ onAddTradeClick, onI
           whileTap={{ scale: 0.95 }}
         >
           <Upload className="w-5 h-5" />
-          <span>{isImporting ? 'Importing...' : 'Import CSV'}</span>
+          <span>{isImporting ? 'Importing...' : 'Import Report / CSV'}</span>
         </motion.button>
       </div>
       </SpotlightCard>

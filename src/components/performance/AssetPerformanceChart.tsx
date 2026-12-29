@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import { GlassCard } from '../ui/GlassCard';
 import { Trade } from '../../types/trading';
-import { formatCurrency } from '../../utils/tradingCalculations';
+import { getTradeNetPnL } from '../../utils/tradingCalculations';
 import { CurrencyDisplay } from '../ui/CurrencyDisplay';
 import { motion } from 'framer-motion';
 import { CryptoLogo } from '../ui/CryptoLogo';
@@ -16,7 +16,7 @@ export const AssetPerformanceChart: React.FC<AssetPerformanceChartProps> = ({ tr
     const pnlByAsset: { [key: string]: number } = {};
     trades.forEach(trade => {
       if (trade.status === 'closed') {
-        pnlByAsset[trade.symbol] = (pnlByAsset[trade.symbol] || 0) + (trade.netPnl || 0);
+        pnlByAsset[trade.symbol] = (pnlByAsset[trade.symbol] || 0) + getTradeNetPnL(trade);
       }
     });
     
