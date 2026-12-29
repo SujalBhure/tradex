@@ -1,0 +1,160 @@
+name: Build & Release Android APK
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'src/**'
+      - 'public/**'
+      - 'index.html'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'capacitor.config.ts'
+      - 'android/**'
+      - '.github/workflows/build-android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    name: Build TradeX.apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Set up Temurin JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Set up Android SDK 36
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
+
+      - name: Generate TradeX dark launcher icons & splash screens
+        run: |
+          python3 -m pip install --quiet pillow
+          python3 - <<'PY'
+          from pathlib import Path
+          from PIL import Image, ImageDraw
+
+          res = Path("android/app/src/main/res")
+
+          def make_badge(size, rounded=True, pad_frac=0.0):
+              img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+              draw = ImageDraw.Draw(img)
+              pad = int(size * pad_frac)
+              w = size - 2 * pad
+              badge = Image.new("RGBA", (w, w), (0, 0, 0, 0))
+              px = badge.load()
+              for y in range(w):
+                  for x in range(w):
+                      t = (x + y) / max(1, 2 * w - 2)
+                      if t < 0.52:
+                          k = t / 0.52
+                          c = (int(k * 16), int(255 + k * (185 - 255)), int(163 + k * (129 - 163)), 255)
+                      else:
+                          k = (t - 0.52) / 0.48
+                          c = (int(16 + k * (6 - 16)), int(185 + k * (182 - 185)), int(129 + k * (212 - 129)), 255)
+                      px[x, y] = c
+              mask = Image.new("L", (w, w), 0)
+              md = ImageDraw.Draw(mask)
+              (md.rounded_rectangle if rounded else md.ellipse)(
+                  [0, 0, w - 1, w - 1],
+                  **({"radius": int(w * 0.28)} if rounded else {}),
+                  fill=255,
+              )
+              img.paste(badge, (pad, pad), mask)
+              sw = max(2, int(w * 0.075))
+              pt = lambda nx, ny: (pad + w * nx, pad + w * ny)
+              col = (4, 19, 13, 255)
+              draw.line([pt(0.28, 0.56), pt(0.40, 0.44), pt(0.51, 0.55), pt(0.72, 0.34)], fill=col, width=sw, joint="curve")
+              draw.line([pt(0.56, 0.34), pt(0.72, 0.34), pt(0.72, 0.50)], fill=col, width=sw, joint="curve")
+              return img
+
+          def make_icon(size, circle=False):
+              return Image.alpha_composite(
+                  Image.new("RGBA", (size, size), (10, 14, 20, 255)),
+                  make_badge(size, not circle, 0.14),
+              )
+
+          for d, sz in [
+              ("mipmap-mdpi", 48),
+              ("mipmap-hdpi", 72),
+              ("mipmap-xhdpi", 96),
+              ("mipmap-xxhdpi", 144),
+              ("mipmap-xxxhdpi", 192),
+          ]:
+              folder = res / d
+              folder.mkdir(parents=True, exist_ok=True)
+              make_icon(sz, False).save(folder / "ic_launcher.png")
+              make_icon(sz, True).save(folder / "ic_launcher_round.png")
+              make_badge(int(sz * 1.125), True, 0.22).resize((sz, sz), Image.LANCZOS).save(folder / "ic_launcher_foreground.png")
+
+          for sp in res.rglob("splash.png"):
+              with Image.open(sp) as orig:
+                  w, h = orig.size
+              canvas = Image.new("RGBA", (w, h), (10, 14, 20, 255))
+              ms = int(min(w, h) * 0.24)
+              mark = make_badge(ms, True, 0.0)
+              canvas.paste(mark, ((w - ms) // 2, (h - ms) // 2), mark)
+              canvas.convert("RGB").save(sp)
+          print("Generated TradeX dark launcher icons and splash screens.")
+          PY
+
+      - name: Install dependencies & build web bundle
+        run: |
+          npm ci
+          npm run build
+          npx cap sync android
+
+      - name: Assemble Android Debug APK
+        working-directory: android
+        run: |
+          sed -i 's/\r$//' gradlew
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk ../TradeX.apk
+          cd ..
+          ls -lh TradeX.apk
+          sha256sum TradeX.apk | tee TradeX.apk.sha256
+
+      - name: Upload APK build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TradeX-Android-APK
+          path: |
+            TradeX.apk
+            TradeX.apk.sha256
+          retention-days: 30
+
+      - name: Publish / update latest GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: TradeX Android (Latest Build)
+          body: |
+            Automated cloud build of **TradeX** for Android (commit `${{ github.sha }}`).
+
+            - Download **`TradeX.apk`** below and install it on your Android device.
+            - Includes Delta Exchange & MT5 (FundingPips) position sizing, `1x–200x` leverage slider, exact signed fee/swap accounting, MT5 HTML/XLSX/CSV report importer, and dark obsidian native launch chrome.
+          files: |
+            TradeX.apk
+            TradeX.apk.sha256
+          draft: false
+          prerelease: false
+          make_latest: true

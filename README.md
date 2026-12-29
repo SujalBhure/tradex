@@ -1,118 +1,96 @@
-# TradeX — Crypto & Derivatives Trading Journal & Live Auto-Logger
+# TradeX — Multi-Broker Trading Journal & Analytics
 
-[![React](https://img.shields.io/badge/React-19-blue.svg)](https://react.dev/)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.8-blue.svg)](https://www.typescriptlang.org/)
-[![Vite](https://img.shields.io/badge/Vite-6.3-purple.svg)](https://vitejs.dev/)
-[![Capacitor](https://img.shields.io/badge/Capacitor-Android-blueviolet.svg)](https://capacitorjs.com/)
-[![Supabase](https://img.shields.io/badge/Supabase-Database-emerald.svg)](https://supabase.com/)
-[![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![Live on Vercel](https://img.shields.io/badge/Live-Vercel-000000?logo=vercel&logoColor=white)](https://tradex-nine-beige.vercel.app)
+[![Build Android APK](https://github.com/SujalBhure/tradex/actions/workflows/build-android.yml/badge.svg)](https://github.com/SujalBhure/tradex/actions/workflows/build-android.yml)
+[![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)](https://react.dev/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![Capacitor](https://img.shields.io/badge/Capacitor-8-119EFF?logo=capacitor&logoColor=white)](https://capacitorjs.com/)
+[![Supabase](https://img.shields.io/badge/Supabase-Postgres-3ECF8E?logo=supabase&logoColor=white)](https://supabase.com/)
+[![License](https://img.shields.io/badge/License-MIT-10B981.svg)](LICENSE)
 
-**TradeX** is an intelligent, high-performance crypto and derivatives trading journal application built for active futures and options traders. It features millisecond-level real-time auto-logging via Delta Exchange India WebSockets, accurate multi-exit P&L reconstruction, Zero-Knowledge End-to-End Encrypted (E2EE) credential storage, and seamless cross-device synchronization between Web and Native Android.
+**TradeX** is a fast, dark-mode trading journal and position-sizing platform built for both **Delta Exchange India** and **MetaTrader 5 (FundingPips)** traders — available on the web and as an optimized native Android app.
 
 ---
 
-## 📱 Download Android APK & Live Web App
+## Live Links
 
-| Platform | Access Link | Description |
+| Platform | Link | Notes |
 | :--- | :--- | :--- |
-| **Android App (APK)** | [📥 **Download TradeX.apk (v1.0.0)**](https://github.com/SujalBhure/tradex/releases/download/v1.0.0/TradeX.apk) | Direct installable APK for Android phones and tablets |
-| **Live Web App** | [🌐 **tradex-journall.netlify.app**](https://tradex-journall.netlify.app) | Live production web application |
+| **Web App (Production)** | [tradex-nine-beige.vercel.app](https://tradex-nine-beige.vercel.app) | Auto-deployed from `main` via Vercel |
+| **Android App (APK)** | [Download latest `TradeX.apk`](https://github.com/SujalBhure/tradex/releases/latest/download/TradeX.apk) | Auto-built in the cloud via GitHub Actions |
 
 ---
 
-## ⚡ Core Features
+## Features
 
-- **⚡ Instant Delta Exchange India Auto-Logging**:
-  - Connects to `wss://socket.india.delta.exchange` for sub-second trade fill and position detection.
-  - Automatically synchronizes server clock drift (<5s replay tolerance) using Delta's atomic HTTP timestamp.
-  - Subscribes to `orders`, `fills`, `positions`, and `margins` private channels with authenticated HMAC-SHA256 signatures.
-  - Auto-logs entries, stops, profit targets, partial exits, and full exits without manual input.
-  - Tab and native app focus listeners (`visibilitychange`, `window.focus`, `appStateChange`) immediately sync trades upon returning to TradeX.
+### Dual Broker Engine: Delta Exchange & MT5 (FundingPips)
+- **Delta Exchange India:** Original contract multipliers (`BTC`, `ETH`, `SOL`, `XAUTUSD`, `SILVER`), dynamic live product specs, `0.118%` fee rate, and optional encrypted WebSocket/API sync.
+- **MT5 (FundingPips 2-Step Pro):** Accurate contract sizing across **Forex** (`100,000` units/lot), **Gold** (`100 oz`/lot), **Silver** (`5,000 oz`/lot), **Indices** (`1`/lot), **Energies** (`1,000 bbl`/lot), and **Crypto** (`1 coin`/lot) — including USD-base pair margin/P&L conversion (`USDJPY`, `USDCAD`, `USDCHF`).
+- **Official FundingPips Fee Rules:** `$5/lot` round-trip on FX & Metals (`$10/lot` with the **Swap-Free / Swing** toggle), `$0` on Indices & Energies, and `0.04%` notional on Crypto — plus a **1-click snap** to FundingPips default leverage per asset class.
 
-- **📊 Advanced Trading Analytics & Journaling**:
-  - Real-time Win Rate, Profit Factor, Expectancy, Max Drawdown, and Streak tracking.
-  - Exact contract lot-size multiplier engine (`XAUTUSD` = 0.001, `BTCUSD`, `ETHUSD`, etc.).
-  - Chronological trade group linking with parent/child partial-exit tree visualization.
-  - Multi-deposit cumulative trading capital tracking and balance ledger.
+### Precision Logging, Fees & Risk Tools
+- **`1x–200x` Custom Leverage Slider:** Drag smoothly, type an exact leverage value (e.g. `33x`), or tap quick-snap presets (`1x`, `10x`, `20x`, `30x`, `50x`, `100x`, `200x`).
+- **Editable `Fees Deducted ($)` Box:** Auto-calculates broker fees live and lets you enter exact commission + swap down to `$0.01` (supports positive swap credits) so your journal balance matches your live broker balance to the cent.
+- **Gross vs. Net P&L Accuracy:** `getTradeNetPnL` reconciles fees consistently across Dashboard Capital, Win Rate, Profit Factor, R-Factor, streaks, Setup Expectancy, Capital Growth, Monthly Heatmap, and Asset Performance — with zero double-deduction.
+- **Position Calculator:** Instant lot size, quantity, margin, round-trip fee, potential profit/loss, and R:R for both Delta Exchange and MT5 (FundingPips).
 
-- **🔒 Zero-Knowledge Device-Local Encryption (E2EE)**:
-  - Delta Exchange API keys and secrets are encrypted client-side using Web Crypto **AES-GCM-256**.
-  - Plaintext secrets are never stored unencrypted in local storage or transmitted across networks.
-  - Deterministic UUID mapping for secure Supabase cloud storage with strict Row Level Security (RLS).
+### MetaTrader 5 Report Auto-Importer
+- Click **Journal → Import** and drop your **MT5 `.html` / `.htm`** (UTF-16LE or UTF-8), **`.xlsx` / `.xls`**, or **`.csv`** report.
+- Parses **`Positions`** (and **`Open Positions`**) accurately without counting canceled pending **`Orders`** or double-counting **`Deals`**.
+- Cleans broker suffixes (`XAUUSD.raw` → `XAUUSD`, `EURUSDm` → `EURUSD`, `NAS100.cash` → `NAS100`), parses MT5 timestamps & spaced numbers, tags imported trades with **`MT5`**, and stores tickets for automatic duplicate skipping.
+- Safe editing preserves exact statement fees, gross P&L, and non-preset symbols (like `CADJPY` / `EURGBP`) whenever you update notes, setups, SL/TP, or screenshots.
 
-- **📱 True Native Mobile Experience (Capacitor Android)**:
-  - Full-screen native UI with adaptive status bar, splash screen, and smooth hardware-accelerated animations.
-  - Works completely offline with automatic sync upon reconnection.
+### Journal Workspace & Analytics
+- **Trade Logs:** Multi-filter status/date search, expandable trade details, partial-exit grouping, Excel (`.xlsx`) export, setup badges, and screenshot attachments.
+- **Setup Expectancy Tracker:** Win rate, average win/loss, expectancy, and profit factor per trading setup.
+- **Daily Checklist, Trading Notes & Knowledge Hub:** Structured pre-trade checklist, post-trade notes, and playbook storage synced with Supabase.
+- **Device-Local E2EE:** Delta Exchange API credentials are encrypted client-side with Web Crypto **AES-GCM-256**.
 
----
-
-## 🛠️ Tech Stack
-
-- **Frontend:** React 19, TypeScript, Vite, Tailwind CSS, Lucide React, Framer Motion
-- **Mobile Engine:** Capacitor 8 (Android)
-- **Backend / Database:** Supabase (PostgreSQL with Row Level Security)
-- **Security:** Web Crypto API (AES-GCM-256, PBKDF2)
-- **Exchange Integration:** Delta Exchange India REST API v2 & WebSocket API
+### Optimized Native Android App (Capacitor 8)
+- Dark obsidian (`#0a0e14`) launch/splash screen, status bar, and navigation bar (zero white launch flash).
+- TradeX emerald-to-cyan adaptive vector icon + density-matched legacy icons & splash drawables.
+- Hardware back button closes open modals, navigates back to Dashboard, and exits cleanly.
+- Hardware-accelerated WebView with `adjustResize`, overscroll glow disabled, `domStorageEnabled`, and fixed `textZoom=100`.
 
 ---
 
-## 🚀 Getting Started
+## Tech Stack
 
-### Prerequisites
-- Node.js 18+
-- npm or yarn
-- Android Studio & Android SDK (optional, for compiling Android APK)
-
-### Installation
-
-1. **Clone the repository:**
-   ```bash
-   git clone https://github.com/SujalBhure/tradex.git
-   cd tradex
-   ```
-
-2. **Install dependencies:**
-   ```bash
-   npm install
-   ```
-
-3. **Configure Environment:**
-   Copy `.env.example` to `.env`:
-   ```bash
-   cp .env.example .env
-   ```
-
-4. **Start the local development server:**
-   ```bash
-   npm run dev
-   ```
-
-5. **Run the Automated Test Suite:**
-   ```bash
-   node tests/tradex_audit.test.cjs
-   ```
+- **Frontend:** React 19, TypeScript, Vite 6, Tailwind CSS, Recharts, Framer Motion, React Hook Form, Headless UI, Lucide Icons
+- **Mobile:** Capacitor 8 (Android, `compileSdk` / `targetSdk` 36, Gradle 8.14.3, Temurin JDK 21)
+- **Backend & Storage:** Supabase (PostgreSQL + Row Level Security) + local cache fallback
+- **Hosting & CI:** Vercel (web production) + GitHub Actions (automated `TradeX.apk` releases)
 
 ---
 
-## 📱 Building the Android APK
+## Local Development
 
-1. **Build web production bundle and sync Capacitor:**
-   ```bash
-   npm run build
-   npx cap sync android
-   ```
+```bash
+git clone https://github.com/SujalBhure/tradex.git
+cd tradex
+npm install
+cp .env.example .env
+npm run dev
+```
 
-2. **Assemble the Debug APK:**
-   ```bash
-   cd android
-   ./gradlew assembleDebug
-   cd ..
-   ```
-   The generated APK will be at:
-   `android/app/build/outputs/apk/debug/app-debug.apk`
+### Build Web & Sync Android
+
+```bash
+npm run build
+npx cap sync android
+```
+
+To compile the Android APK locally (requires JDK 21 + Android SDK 36), run:
+
+```bash
+cd android
+./gradlew assembleDebug
+```
+
+Or trigger the **Build & Release Android APK** workflow directly from the **Actions** tab on GitHub to build `TradeX.apk` in the cloud.
 
 ---
 
-## 📄 License
+## License
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+Released under the [MIT License](LICENSE).

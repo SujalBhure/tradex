@@ -34,6 +34,7 @@ android/app/src/main/assets/capacitor.config.json
 .DS_Store
 Thumbs.db
 *.log
+*.apk
 .claude/
 _recovered_from_websites_root/
 .frames/
